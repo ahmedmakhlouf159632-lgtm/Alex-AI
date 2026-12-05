@@ -1,0 +1,179 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Learner profile, bilingual preference, streak, and learning points.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "displayName": { "type": "string", "description": "Learner display name" },
+        "preferredLanguage": { "type": "string", "enum": ["en", "ar"] },
+        "dailyGoalMinutes": { "type": "integer" },
+        "streakDays": { "type": "integer" },
+        "knowledgePoints": { "type": "integer" },
+        "repairedGapsCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "preferredLanguage",
+        "dailyGoalMinutes",
+        "streakDays",
+        "knowledgePoints",
+        "repairedGapsCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DiagnosticSession": {
+      "title": "DiagnosticSession",
+      "description": "Reverse-trace diagnostic session, rescue capsule, micro-practice, and independent retry record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "subject": { "type": "string" },
+        "language": { "type": "string", "enum": ["en", "ar"] },
+        "originalQuestion": { "type": "string" },
+        "studentAttempt": { "type": "string" },
+        "imageAttached": { "type": "boolean" },
+        "imageSummaryNote": { "type": "string" },
+        "diagnosticStatus": {
+          "type": "string",
+          "enum": ["diagnosed", "needs_clarification", "correct_work", "repaired"]
+        },
+        "confidenceLevel": {
+          "type": "string",
+          "enum": ["high", "moderate", "insufficient_evidence"]
+        },
+        "foundationalRule": { "type": "string" },
+        "skillNodeId": { "type": "string" },
+        "suspectedDivergenceStep": { "type": "string" },
+        "exactStudentEvidence": { "type": "string" },
+        "whatDidCorrectly": { "type": "string" },
+        "reverseCauseExplanation": { "type": "string" },
+        "downstreamEffects": { "type": "string" },
+        "rescueCapsuleExplanation": { "type": "string" },
+        "workedMiniExample": { "type": "string" },
+        "microPracticeQuestion": { "type": "string" },
+        "practiceHint": { "type": "string" },
+        "nextStudentAction": { "type": "string" },
+        "clarificationRequest": { "type": "string" },
+        "practicePassed": { "type": "boolean" },
+        "practiceAttemptsCount": { "type": "integer" },
+        "retryCompleted": { "type": "boolean" },
+        "studentRetryWork": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": [
+        "userId",
+        "subject",
+        "language",
+        "originalQuestion",
+        "studentAttempt",
+        "imageAttached",
+        "imageSummaryNote",
+        "diagnosticStatus",
+        "confidenceLevel",
+        "foundationalRule",
+        "skillNodeId",
+        "suspectedDivergenceStep",
+        "exactStudentEvidence",
+        "whatDidCorrectly",
+        "reverseCauseExplanation",
+        "downstreamEffects",
+        "rescueCapsuleExplanation",
+        "workedMiniExample",
+        "microPracticeQuestion",
+        "practiceHint",
+        "nextStudentAction",
+        "clarificationRequest",
+        "practicePassed",
+        "practiceAttemptsCount",
+        "retryCompleted",
+        "studentRetryWork",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SkillMastery": {
+      "title": "SkillMastery",
+      "description": "Evidence-based mastery progress for a Knowledge Gap Map concept node.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "skillId": { "type": "string" },
+        "skillTitleEn": { "type": "string" },
+        "skillTitleAr": { "type": "string" },
+        "subject": { "type": "string" },
+        "masteryState": {
+          "type": "string",
+          "enum": ["not_assessed", "needs_practice", "improving", "demonstrated", "mastered"]
+        },
+        "gapsObservedCount": { "type": "integer" },
+        "successfulRepairsCount": { "type": "integer" },
+        "lastEvidenceSummary": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": [
+        "userId",
+        "skillId",
+        "skillTitleEn",
+        "skillTitleAr",
+        "subject",
+        "masteryState",
+        "gapsObservedCount",
+        "successfulRepairsCount",
+        "lastEvidenceSummary",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FormulaNote": {
+      "title": "FormulaNote",
+      "description": "Smart Formula Notebook entry saved from a Rescue Capsule or authored by the learner.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "subject": { "type": "string" },
+        "ruleTitle": { "type": "string" },
+        "ruleSummary": { "type": "string" },
+        "workedExample": { "type": "string" },
+        "personalNote": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": [
+        "userId",
+        "subject",
+        "ruleTitle",
+        "ruleSummary",
+        "workedExample",
+        "personalNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private learner profile and learning preferences."
+    },
+    "/users/{userId}/diagnostic_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/DiagnosticSession" },
+      "description": "User-scoped reverse diagnostic sessions and retry records."
+    },
+    "/users/{userId}/skill_mastery/{skillId}": {
+      "schema": { "$ref": "#/entities/SkillMastery" },
+      "description": "User-scoped Knowledge Gap Map evidence nodes."
+    },
+    "/users/{userId}/formula_notes/{noteId}": {
+      "schema": { "$ref": "#/entities/FormulaNote" },
+      "description": "User-scoped Smart Formula Notebook entries."
+    }
+  }
+}

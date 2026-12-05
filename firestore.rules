@@ -1,0 +1,241 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global catch-all deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.preferredLanguage in ['en', 'ar'] &&
+             data.dailyGoalMinutes is int && data.dailyGoalMinutes >= 5 && data.dailyGoalMinutes <= 120 &&
+             data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 3650 &&
+             data.knowledgePoints is int && data.knowledgePoints >= 0 && data.knowledgePoints <= 1000000 &&
+             data.repairedGapsCount is int && data.repairedGapsCount >= 0 && data.repairedGapsCount <= 10000;
+    }
+
+    function isValidDiagnosticSession(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 64 &&
+             data.language in ['en', 'ar'] &&
+             data.originalQuestion is string && data.originalQuestion.size() <= 2000 &&
+             data.studentAttempt is string && data.studentAttempt.size() >= 1 && data.studentAttempt.size() <= 6000 &&
+             data.imageAttached is bool &&
+             data.imageSummaryNote is string && data.imageSummaryNote.size() <= 500 &&
+             data.diagnosticStatus in ['diagnosed', 'needs_clarification', 'correct_work', 'repaired'] &&
+             data.confidenceLevel in ['high', 'moderate', 'insufficient_evidence'] &&
+             data.foundationalRule is string && data.foundationalRule.size() >= 1 && data.foundationalRule.size() <= 200 &&
+             data.skillNodeId is string && data.skillNodeId.size() >= 1 && data.skillNodeId.size() <= 64 &&
+             data.suspectedDivergenceStep is string && data.suspectedDivergenceStep.size() <= 600 &&
+             data.exactStudentEvidence is string && data.exactStudentEvidence.size() <= 800 &&
+             data.whatDidCorrectly is string && data.whatDidCorrectly.size() <= 1500 &&
+             data.reverseCauseExplanation is string && data.reverseCauseExplanation.size() <= 3000 &&
+             data.downstreamEffects is string && data.downstreamEffects.size() <= 1200 &&
+             data.rescueCapsuleExplanation is string && data.rescueCapsuleExplanation.size() <= 3500 &&
+             data.workedMiniExample is string && data.workedMiniExample.size() <= 1500 &&
+             data.microPracticeQuestion is string && data.microPracticeQuestion.size() <= 1000 &&
+             data.practiceHint is string && data.practiceHint.size() <= 800 &&
+             data.nextStudentAction is string && data.nextStudentAction.size() <= 800 &&
+             data.clarificationRequest is string && data.clarificationRequest.size() <= 800 &&
+             data.practicePassed is bool &&
+             data.practiceAttemptsCount is int && data.practiceAttemptsCount >= 0 && data.practiceAttemptsCount <= 100 &&
+             data.retryCompleted is bool &&
+             data.studentRetryWork is string && data.studentRetryWork.size() <= 4000;
+    }
+
+    function isValidSkillMastery(data, userId, skillId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.skillId is string && data.skillId == skillId && data.skillId.size() >= 1 && data.skillId.size() <= 64 &&
+             data.skillTitleEn is string && data.skillTitleEn.size() >= 1 && data.skillTitleEn.size() <= 120 &&
+             data.skillTitleAr is string && data.skillTitleAr.size() >= 1 && data.skillTitleAr.size() <= 120 &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 64 &&
+             data.masteryState in ['not_assessed', 'needs_practice', 'improving', 'demonstrated', 'mastered'] &&
+             data.gapsObservedCount is int && data.gapsObservedCount >= 0 && data.gapsObservedCount <= 1000 &&
+             data.successfulRepairsCount is int && data.successfulRepairsCount >= 0 && data.successfulRepairsCount <= 1000 &&
+             data.lastEvidenceSummary is string && data.lastEvidenceSummary.size() <= 600;
+    }
+
+    function isValidFormulaNote(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 64 &&
+             data.ruleTitle is string && data.ruleTitle.size() >= 1 && data.ruleTitle.size() <= 160 &&
+             data.ruleSummary is string && data.ruleSummary.size() >= 1 && data.ruleSummary.size() <= 2500 &&
+             data.workedExample is string && data.workedExample.size() <= 1500 &&
+             data.personalNote is string && data.personalNote.size() <= 2000;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'preferredLanguage', 'dailyGoalMinutes',
+                         'streakDays', 'knowledgePoints', 'repairedGapsCount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'preferredLanguage', 'dailyGoalMinutes',
+                         'streakDays', 'knowledgePoints', 'repairedGapsCount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'preferredLanguage', 'dailyGoalMinutes',
+                         'streakDays', 'knowledgePoints', 'repairedGapsCount', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /diagnostic_sessions/{sessionId} {
+        allow get: if isOwner(userId) && isValidId(sessionId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(sessionId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'subject', 'language', 'originalQuestion', 'studentAttempt',
+                           'imageAttached', 'imageSummaryNote', 'diagnosticStatus', 'confidenceLevel',
+                           'foundationalRule', 'skillNodeId', 'suspectedDivergenceStep', 'exactStudentEvidence',
+                           'whatDidCorrectly', 'reverseCauseExplanation', 'downstreamEffects',
+                           'rescueCapsuleExplanation', 'workedMiniExample', 'microPracticeQuestion',
+                           'practiceHint', 'nextStudentAction', 'clarificationRequest',
+                           'practicePassed', 'practiceAttemptsCount', 'retryCompleted', 'studentRetryWork',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'subject', 'language', 'originalQuestion', 'studentAttempt',
+                           'imageAttached', 'imageSummaryNote', 'diagnosticStatus', 'confidenceLevel',
+                           'foundationalRule', 'skillNodeId', 'suspectedDivergenceStep', 'exactStudentEvidence',
+                           'whatDidCorrectly', 'reverseCauseExplanation', 'downstreamEffects',
+                           'rescueCapsuleExplanation', 'workedMiniExample', 'microPracticeQuestion',
+                           'practiceHint', 'nextStudentAction', 'clarificationRequest',
+                           'practicePassed', 'practiceAttemptsCount', 'retryCompleted', 'studentRetryWork',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidDiagnosticSession(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(sessionId) &&
+                         isValidDiagnosticSession(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         !(existing().diagnosticStatus == 'repaired' && existing().retryCompleted == true) &&
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'practicePassed', 'practiceAttemptsCount', 'diagnosticStatus', 'updatedAt'
+                           ]) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'retryCompleted', 'studentRetryWork', 'diagnosticStatus', 'updatedAt'
+                           ])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(sessionId);
+      }
+
+      match /skill_mastery/{skillId} {
+        allow get: if isOwner(userId) && isValidId(skillId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(skillId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'skillId', 'skillTitleEn', 'skillTitleAr', 'subject',
+                           'masteryState', 'gapsObservedCount', 'successfulRepairsCount',
+                           'lastEvidenceSummary', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'skillId', 'skillTitleEn', 'skillTitleAr', 'subject',
+                           'masteryState', 'gapsObservedCount', 'successfulRepairsCount',
+                           'lastEvidenceSummary', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidSkillMastery(incoming(), userId, skillId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(skillId) &&
+                         isValidSkillMastery(incoming(), userId, skillId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().skillId == existing().skillId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'skillTitleEn', 'skillTitleAr', 'subject', 'masteryState',
+                           'gapsObservedCount', 'successfulRepairsCount', 'lastEvidenceSummary', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(skillId);
+      }
+
+      match /formula_notes/{noteId} {
+        allow get: if isOwner(userId) && isValidId(noteId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(noteId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'subject', 'ruleTitle', 'ruleSummary',
+                           'workedExample', 'personalNote', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'subject', 'ruleTitle', 'ruleSummary',
+                           'workedExample', 'personalNote', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidFormulaNote(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(noteId) &&
+                         isValidFormulaNote(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'subject', 'ruleTitle', 'ruleSummary', 'workedExample', 'personalNote', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(noteId);
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Reverse-Gap Tutor",
+  "description": "AI-powered reverse diagnostic tutor that traces student reasoning backward to uncover and repair foundational knowledge gaps.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
