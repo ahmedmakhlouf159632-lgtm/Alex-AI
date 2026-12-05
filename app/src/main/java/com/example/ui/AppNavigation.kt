@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.VoiceChat
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -94,6 +95,8 @@ import com.example.i18n.AppLanguage
 import com.example.i18n.AppStrings
 import com.example.i18n.LanguageStore
 import com.example.i18n.stringsFor
+import com.example.ai.AiChatViewModel
+import com.example.ui.screens.AiChatScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.DiagnosisResultScreen
 import com.example.ui.screens.DiagnosticWorkspaceScreen
@@ -117,6 +120,7 @@ const val ROUTE_DIAGNOSE = "diagnose"
 const val ROUTE_GAP_MAP = "gap_map"
 const val ROUTE_NOTEBOOK = "notebook"
 const val ROUTE_DNA = "learning_dna"
+const val ROUTE_CHAT = "chat"
 const val ROUTE_RESULT = "diagnosis_result/{sessionId}"
 const val ROUTE_GUIDED_WORKSPACE = "guided_workspace"
 const val ROUTE_GUIDED_SESSION = "guided_session/{sessionId}"
@@ -279,6 +283,7 @@ private fun AuthenticatedAppShell(
             TopLevelTab(ROUTE_GAP_MAP, strings.navGapMap, Icons.Rounded.Hub, Icons.Outlined.Hub, "nav_gap_map"),
             TopLevelTab(ROUTE_NOTEBOOK, strings.navNotebook, Icons.AutoMirrored.Rounded.MenuBook, Icons.AutoMirrored.Outlined.MenuBook, "nav_notebook"),
             TopLevelTab(ROUTE_DNA, strings.navDna, Icons.Rounded.Fingerprint, Icons.Outlined.Fingerprint, "nav_dna"),
+            TopLevelTab(ROUTE_CHAT, if (strings.language == AppLanguage.ARABIC) "مساعد أليكس" else "AI Chat", Icons.Rounded.VoiceChat, Icons.Rounded.VoiceChat, "nav_chat"),
         )
     }
 
@@ -591,6 +596,13 @@ private fun AuthenticatedAppShell(
                                 billingManager.launchSubscriptionPurchase(activity, productId)
                             },
                             onRestorePurchases = { billingManager.refreshPurchases() },
+                        )
+                    }
+
+                    composable(ROUTE_CHAT) {
+                        AiChatScreen(
+                            strings = strings,
+                            viewModel = viewModel(),
                         )
                     }
 
