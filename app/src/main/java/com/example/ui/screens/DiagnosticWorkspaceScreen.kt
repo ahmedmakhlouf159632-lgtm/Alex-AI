@@ -10,6 +10,7 @@ import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -92,6 +94,7 @@ fun DiagnosticWorkspaceScreen(
     onImageReady: (ProcessedSolutionImage?) -> Unit,
     onRunDiagnosis: () -> Unit,
     onDismissError: () -> Unit,
+    onSwitchToGuidedSolver: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -188,16 +191,48 @@ fun DiagnosticWorkspaceScreen(
                 )
             }
 
+            if (onSwitchToGuidedSolver != null) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.28f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = strings.switchToGuidedHint,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = onSwitchToGuidedSolver,
+                            modifier = Modifier.testTag("switch_to_guided_button"),
+                        ) {
+                            Text(strings.switchToGuidedAction, maxLines = 1)
+                        }
+                    }
+                }
+            }
+
             if (diagnosticState is DiagnosticFlowState.Error) {
                 ErrorBanner(
                     title = strings.genericErrorTitle,
                     message = diagnosticState.message,
+                    onDismiss = onDismissError,
                 )
             }
             if (!localWarning.isNullOrBlank()) {
                 ErrorBanner(
                     title = strings.genericErrorTitle,
                     message = localWarning.orEmpty(),
+                    onDismiss = { localWarning = null },
                 )
             }
 
@@ -345,7 +380,8 @@ fun DiagnosticWorkspaceScreen(
             Card(
                 shape = MaterialTheme.shapes.medium,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
             ) {
                 Column(
                     modifier = Modifier.padding(14.dp),
@@ -497,7 +533,7 @@ fun DiagnosticWorkspaceScreen(
                 shape = MaterialTheme.shapes.medium,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(54.dp)
+                    .heightIn(min = 54.dp)
                     .testTag("diagnose_submit_button"),
             ) {
                 Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(20.dp))

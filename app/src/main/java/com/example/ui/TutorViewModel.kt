@@ -88,6 +88,113 @@ data class GuidedSessionInteractionState(
     val error: String? = null,
 )
 
+enum class SolverStepPhase(val index: Int) {
+    UNDERSTAND(0),
+    APPROACH(1),
+    SOLVE(2),
+    VERIFY(3);
+
+    companion object {
+        fun fromIndex(index: Int): SolverStepPhase =
+            entries.firstOrNull { it.index == index } ?: UNDERSTAND
+    }
+}
+
+data class SolverStep(
+    val sessionId: String? = null,
+    val stepNumber: Int = 1,
+    val phase: SolverStepPhase = SolverStepPhase.UNDERSTAND,
+    val explanation: String = "",
+    val promptForStudent: String = "",
+    val suggestedChoices: List<String> = emptyList(),
+    val userActionRequired: Boolean = false,
+    val isAiPaused: Boolean = false,
+    val isProcessing: Boolean = false,
+    val isCompleted: Boolean = false,
+    val completedStepsCount: Int = 0,
+)
+
+fun computeSolverStep(
+    session: GuidedSessionDoc?,
+    phase: SolverStepPhase,
+    interaction: GuidedSessionInteractionState,
+): SolverStep {
+    if (session == null) return SolverStep(phase = phase)
+
+    val isDone = session.guidedStatus == "completed" && session.finalUnderstandingPassed
+    val isProcessing = interaction.submittingStep || interaction.verifyingUnderstanding
+    val stepNum = (session.currentStepIndex.toInt()).coerceAtLeast(1)
+
+    return when (phase) {
+        SolverStepPhase.UNDERSTAND -> SolverStep(
+            sessionId = session.id,
+            stepNumber = 1,
+            phase = phase,
+            explanation = session.understandExplanation,
+            promptForStudent = "",
+            suggestedChoices = emptyList(),
+            userActionRequired = false,
+            isAiPaused = false,
+            isProcessing = isProcessing,
+            isCompleted = isDone,
+            completedStepsCount = session.completedStepsLog.size,
+        )
+        SolverStepPhase.APPROACH -> SolverStep(
+            sessionId = session.id,
+            stepNumber = 2,
+            phase = phase,
+            explanation = session.approachWhy.ifBlank { session.approachName },
+            promptForStudent = "",
+            suggestedChoices = emptyList(),
+            userActionRequired = false,
+            isAiPaused = false,
+            isProcessing = isProcessing,
+            isCompleted = isDone,
+            completedStepsCount = session.completedStepsLog.size,
+        )
+        SolverStepPhase.SOLVE -> {
+            val activePrompt = interaction.latestStepFeedback?.nextStudentPrompt?.ifBlank { null }
+                ?: session.nextStudentPrompt
+            val activeChoices = interaction.latestStepFeedback?.suggestedChoices?.takeIf { it.isNotEmpty() }
+                ?: session.suggestedChoices
+            val awaitingDecision = !isDone && !isProcessing && !interaction.readyForFinalCheck
+            SolverStep(
+                sessionId = session.id,
+                stepNumber = stepNum.coerceAtLeast(3),
+                phase = phase,
+                explanation = interaction.latestStepFeedback?.feedbackMessage
+                    ?: session.latestCoachingFeedback.ifBlank { session.firstStepReason },
+                promptForStudent = activePrompt,
+                suggestedChoices = activeChoices,
+                userActionRequired = awaitingDecision,
+                isAiPaused = awaitingDecision,
+                isProcessing = isProcessing,
+                isCompleted = isDone || interaction.readyForFinalCheck,
+                completedStepsCount = session.completedStepsLog.size,
+            )
+        }
+        SolverStepPhase.VERIFY -> {
+            val verificationDone = isDone || interaction.finalEvaluation?.understood == true
+            val canVerify = verificationDone || interaction.readyForFinalCheck || session.completedStepsLog.isNotEmpty()
+            val awaitingReflection = !verificationDone && canVerify && !isProcessing
+            SolverStep(
+                sessionId = session.id,
+                stepNumber = 4,
+                phase = phase,
+                explanation = interaction.finalEvaluation?.feedbackMessage
+                    ?: session.understandingEvaluationPrompt,
+                promptForStudent = session.understandingEvaluationPrompt,
+                suggestedChoices = emptyList(),
+                userActionRequired = awaitingReflection,
+                isAiPaused = awaitingReflection,
+                isProcessing = isProcessing,
+                isCompleted = verificationDone,
+                completedStepsCount = session.completedStepsLog.size,
+            )
+        }
+    }
+}
+
 class TutorViewModel(
     private val repository: TutorRepository,
     private val aiService: ReverseDiagnosticService,
@@ -200,6 +307,9 @@ class TutorViewModel(
 
     private val _guidedUi = MutableStateFlow(GuidedSessionInteractionState())
     val guidedUi: StateFlow<GuidedSessionInteractionState> = _guidedUi.asStateFlow()
+
+    private val _solverStep = MutableStateFlow(SolverStep())
+    val solverStep: StateFlow<SolverStep> = _solverStep.asStateFlow()
 
     fun selectSubject(subjectId: String) {
         _draft.value = _draft.value.copy(selectedSubject = subjectId)
@@ -357,6 +467,7 @@ class TutorViewModel(
     }
 
     fun openSession(sessionId: String) {
+        _diagnosticState.value = DiagnosticFlowState.Idle
         _sessionUi.value = SessionInteractionState(activeSessionId = sessionId)
     }
 
@@ -629,7 +740,56 @@ class TutorViewModel(
     }
 
     fun openGuidedSession(sessionId: String) {
+        _guidedFlowState.value = DiagnosticFlowState.Idle
         _guidedUi.value = GuidedSessionInteractionState(activeSessionId = sessionId)
+        _solverStep.value = SolverStep(
+            sessionId = sessionId,
+            stepNumber = 1,
+            phase = SolverStepPhase.UNDERSTAND,
+            userActionRequired = false,
+            isAiPaused = false,
+        )
+    }
+
+    fun dismissGuidedSessionError() {
+        _guidedUi.value = _guidedUi.value.copy(error = null)
+    }
+
+    fun syncSolverStepWithSession(session: GuidedSessionDoc?) {
+        if (session == null) return
+        val current = _solverStep.value
+        val targetPhase = if (current.sessionId != session.id) {
+            when {
+                session.finalUnderstandingPassed -> SolverStepPhase.VERIFY
+                session.completedStepsLog.isNotEmpty() -> SolverStepPhase.SOLVE
+                else -> SolverStepPhase.UNDERSTAND
+            }
+        } else {
+            current.phase
+        }
+        _solverStep.value = computeSolverStep(
+            session = session,
+            phase = targetPhase,
+            interaction = _guidedUi.value,
+        )
+    }
+
+    fun selectSolverStepPhase(session: GuidedSessionDoc?, phase: SolverStepPhase) {
+        _solverStep.value = computeSolverStep(
+            session = session,
+            phase = phase,
+            interaction = _guidedUi.value,
+        )
+    }
+
+    fun advanceSolverStep(session: GuidedSessionDoc?) {
+        val nextIndex = (_solverStep.value.phase.index + 1).coerceAtMost(SolverStepPhase.VERIFY.index)
+        selectSolverStepPhase(session, SolverStepPhase.fromIndex(nextIndex))
+    }
+
+    fun previousSolverStep(session: GuidedSessionDoc?) {
+        val prevIndex = (_solverStep.value.phase.index - 1).coerceAtLeast(SolverStepPhase.UNDERSTAND.index)
+        selectSolverStepPhase(session, SolverStepPhase.fromIndex(prevIndex))
     }
 
     fun updateGuidedStepInput(text: String) {
@@ -642,6 +802,12 @@ class TutorViewModel(
 
         viewModelScope.launch {
             _guidedUi.value = _guidedUi.value.copy(submittingStep = true, error = null)
+            _solverStep.value = computeSolverStep(
+                session = session,
+                phase = SolverStepPhase.SOLVE,
+                interaction = _guidedUi.value,
+            )
+
             val result = guidedService.evaluateGuidedStep(
                 language = language,
                 questionText = session.originalQuestion,
@@ -652,29 +818,52 @@ class TutorViewModel(
             )
             result.fold(
                 onSuccess = { feedback ->
-                    if (feedback.stepAccepted) {
+                    val updatedLog = if (feedback.stepAccepted) {
                         val stepEntry = feedback.verifiedStepSummary.ifBlank { answer }
-                        val updatedLog = session.completedStepsLog + stepEntry
+                        val newLog = session.completedStepsLog + stepEntry
                         repository.advanceGuidedStep(
                             sessionId = session.id,
                             nextStepIndex = session.currentStepIndex + 1L,
-                            completedStepsLog = updatedLog,
+                            completedStepsLog = newLog,
                             nextStudentPrompt = feedback.nextStudentPrompt,
                             suggestedChoices = feedback.suggestedChoices,
                             coachingFeedback = feedback.feedbackMessage,
                         )
+                        newLog
+                    } else {
+                        session.completedStepsLog
                     }
-                    _guidedUi.value = _guidedUi.value.copy(
+                    val updatedUi = _guidedUi.value.copy(
                         submittingStep = false,
                         stepInput = if (feedback.stepAccepted) "" else _guidedUi.value.stepInput,
                         latestStepFeedback = feedback,
                         readyForFinalCheck = feedback.readyForFinalCheck || _guidedUi.value.readyForFinalCheck,
                     )
+                    _guidedUi.value = updatedUi
+
+                    val nextPhase = if (feedback.readyForFinalCheck) SolverStepPhase.VERIFY else SolverStepPhase.SOLVE
+                    val syntheticUpdatedSession = session.copy(
+                        completedStepsLog = updatedLog,
+                        nextStudentPrompt = feedback.nextStudentPrompt.ifBlank { session.nextStudentPrompt },
+                        suggestedChoices = feedback.suggestedChoices,
+                        latestCoachingFeedback = feedback.feedbackMessage,
+                    )
+                    _solverStep.value = computeSolverStep(
+                        session = syntheticUpdatedSession,
+                        phase = nextPhase,
+                        interaction = updatedUi,
+                    )
                 },
                 onFailure = { err ->
-                    _guidedUi.value = _guidedUi.value.copy(
+                    val updatedUi = _guidedUi.value.copy(
                         submittingStep = false,
                         error = err.localizedMessage ?: "Could not review this step.",
+                    )
+                    _guidedUi.value = updatedUi
+                    _solverStep.value = computeSolverStep(
+                        session = session,
+                        phase = SolverStepPhase.SOLVE,
+                        interaction = updatedUi,
                     )
                 }
             )
@@ -691,6 +880,12 @@ class TutorViewModel(
 
         viewModelScope.launch {
             _guidedUi.value = _guidedUi.value.copy(verifyingUnderstanding = true, error = null)
+            _solverStep.value = computeSolverStep(
+                session = session,
+                phase = SolverStepPhase.VERIFY,
+                interaction = _guidedUi.value,
+            )
+
             val result = guidedService.evaluateFinalUnderstanding(
                 language = language,
                 questionText = session.originalQuestion,
@@ -710,15 +905,30 @@ class TutorViewModel(
                             evidenceSummary = eval.masterySummary.ifBlank { session.approachName },
                         )
                     }
-                    _guidedUi.value = _guidedUi.value.copy(
+                    val updatedUi = _guidedUi.value.copy(
                         verifyingUnderstanding = false,
                         finalEvaluation = eval,
                     )
+                    _guidedUi.value = updatedUi
+                    _solverStep.value = computeSolverStep(
+                        session = session.copy(
+                            finalUnderstandingPassed = eval.understood,
+                            guidedStatus = if (eval.understood) "completed" else session.guidedStatus,
+                        ),
+                        phase = SolverStepPhase.VERIFY,
+                        interaction = updatedUi,
+                    )
                 },
                 onFailure = { err ->
-                    _guidedUi.value = _guidedUi.value.copy(
+                    val updatedUi = _guidedUi.value.copy(
                         verifyingUnderstanding = false,
                         error = err.localizedMessage ?: "Could not verify understanding.",
+                    )
+                    _guidedUi.value = updatedUi
+                    _solverStep.value = computeSolverStep(
+                        session = session,
+                        phase = SolverStepPhase.VERIFY,
+                        interaction = updatedUi,
                     )
                 }
             )

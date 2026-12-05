@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Reverse-Gap Tutor"
+rootProject.name = "Alex Tutor"
 
 include(":app")

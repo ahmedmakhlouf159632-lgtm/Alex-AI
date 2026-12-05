@@ -57,6 +57,7 @@ data class GuidedAnalysisResult(
     val nextStudentPrompt: String,
     val suggestedChoices: List<String>,
     val understandingEvaluationPrompt: String,
+    val difficultyLevel: String = "intermediate",
 )
 
 data class GuidedStepFeedback(
@@ -111,7 +112,7 @@ class FirebaseAiGuidedSolverEngine : GuidedSolverService {
     private val guidedSystemInstruction = content {
         text(
             """
-            You are Reverse-Gap Tutor (المعلم التشخيصي) in MODE A: Guided Problem Solver.
+            You are Alex Tutor (أليكس تيوتور) in MODE A: Guided Problem Solver.
             The student submitted ONLY a question (via text, equations, multiple images, PDF pages, or voice). They have NOT solved it yet.
 
             PEDAGOGICAL MISSION:
@@ -124,8 +125,10 @@ class FirebaseAiGuidedSolverEngine : GuidedSolverService {
 
             STRICT RULES:
             - NEVER dump the complete final answer or solve the remaining steps upfront in Step 1, Step 2, or Step 3.
+            - NEVER invent facts, numbers, equations, or missing context when uncertain.
             - If the question text or image/PDF is unclear, blurry, cropped, or missing essential data, set needs_clarification=true and explain specifically what is needed in clarification_request instead of guessing.
             - Map skill_node_id to the closest ID in: ${allowedSkillIds.joinToString(", ")}.
+            - Estimate difficulty_level strictly as one of: foundational, intermediate, advanced.
             - Keep all student-facing prose strictly in the requested language ('en' or 'ar'), keeping math expressions clean in standard notation.
             - Tone: calm, encouraging, clear, empowering.
             """.trimIndent()
@@ -138,6 +141,10 @@ class FirebaseAiGuidedSolverEngine : GuidedSolverService {
             "clarification_request" to Schema.string(description = "Specific question asking the user to clarify missing info or blurry image; empty string if clear"),
             "detected_subject" to Schema.string(description = "Detected subject in requested language"),
             "relevant_concept" to Schema.string(description = "Key topic or concept tested"),
+            "difficulty_level" to Schema.enumeration(
+                values = listOf("foundational", "intermediate", "advanced"),
+                description = "Estimated problem difficulty level",
+            ),
             "skill_node_id" to Schema.enumeration(allowedSkillIds),
             "understand_explanation" to Schema.string(description = "Step 1: Plain-language explanation of what the question means"),
             "given_info" to Schema.string(description = "Step 1: Explicit values, premises, or equations provided"),
@@ -310,6 +317,13 @@ class FirebaseAiGuidedSolverEngine : GuidedSolverService {
                 }
             }
 
+            val rawDifficulty = obj.optString("difficulty_level", "intermediate").lowercase()
+            val validDifficulty = if (rawDifficulty in listOf("foundational", "intermediate", "advanced")) {
+                rawDifficulty
+            } else {
+                "intermediate"
+            }
+
             Result.success(
                 GuidedAnalysisResult(
                     needsClarification = obj.optBoolean("needs_clarification", false),
@@ -328,6 +342,7 @@ class FirebaseAiGuidedSolverEngine : GuidedSolverService {
                     nextStudentPrompt = obj.optString("next_student_prompt", ""),
                     suggestedChoices = choices,
                     understandingEvaluationPrompt = obj.optString("understanding_evaluation_prompt", ""),
+                    difficultyLevel = validDifficulty,
                 )
             )
         } catch (e: TimeoutCancellationException) {

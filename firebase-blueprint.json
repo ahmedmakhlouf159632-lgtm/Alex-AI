@@ -64,6 +64,8 @@
         "practiceAttemptsCount": { "type": "integer" },
         "retryCompleted": { "type": "boolean" },
         "studentRetryWork": { "type": "string" },
+        "topic": { "type": "string" },
+        "difficultyLevel": { "type": "string", "enum": ["foundational", "intermediate", "advanced"] },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
       },
@@ -191,6 +193,10 @@
         "guidedStatus": {
           "type": "string",
           "enum": ["active", "needs_clarification", "completed"]
+        },
+        "difficultyLevel": {
+          "type": "string",
+          "enum": ["foundational", "intermediate", "advanced"]
         },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }

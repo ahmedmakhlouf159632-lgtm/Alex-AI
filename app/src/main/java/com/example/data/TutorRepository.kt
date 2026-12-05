@@ -298,6 +298,10 @@ class TutorRepository(
                 "practiceAttemptsCount" to 0L,
                 "retryCompleted" to false,
                 "studentRetryWork" to "",
+                "topic" to diagnosis.topic.trim().ifBlank { safeRule }.take(160),
+                "difficultyLevel" to diagnosis.difficultyLevel.takeIf {
+                    it in listOf("foundational", "intermediate", "advanced")
+                }.orEmpty().ifBlank { "intermediate" },
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
@@ -581,6 +585,9 @@ class TutorRepository(
                 "understandingEvaluationPrompt" to analysis.understandingEvaluationPrompt.trim().take(1200),
                 "finalUnderstandingPassed" to false,
                 "guidedStatus" to status,
+                "difficultyLevel" to analysis.difficultyLevel.takeIf {
+                    it in listOf("foundational", "intermediate", "advanced")
+                }.orEmpty().ifBlank { "intermediate" },
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp(),
             )

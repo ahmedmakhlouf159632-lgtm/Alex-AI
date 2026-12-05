@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,10 +25,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Circle
-import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -208,7 +209,7 @@ private fun ConnectedSkillNodeCard(
     val (accent, icon, stateLabel) = when (state) {
         MasteryState.MASTERED -> Triple(MaterialTheme.colorScheme.secondary, Icons.Rounded.CheckCircle, strings.stateMastered)
         MasteryState.DEMONSTRATED -> Triple(MaterialTheme.colorScheme.secondary, Icons.Rounded.CheckCircle, strings.stateDemonstrated)
-        MasteryState.IMPROVING -> Triple(MaterialTheme.colorScheme.primary, Icons.Rounded.TrendingUp, strings.stateImproving)
+        MasteryState.IMPROVING -> Triple(MaterialTheme.colorScheme.primary, Icons.AutoMirrored.Rounded.TrendingUp, strings.stateImproving)
         MasteryState.NEEDS_PRACTICE -> Triple(MaterialTheme.colorScheme.tertiary, Icons.Rounded.WarningAmber, strings.stateNeedsPractice)
         MasteryState.NOT_ASSESSED -> Triple(MaterialTheme.colorScheme.outline, Icons.Rounded.Circle, strings.stateNotAssessed)
     }
@@ -251,13 +252,13 @@ private fun ConnectedSkillNodeCard(
             colors = CardDefaults.cardColors(
                 containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surface,
             ),
+            border = BorderStroke(
+                width = if (isSelected) 1.5.dp else 1.dp,
+                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+            ),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
             modifier = Modifier
                 .weight(1f)
-                .border(
-                    width = if (isSelected) 1.5.dp else 0.dp,
-                    color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                    shape = MaterialTheme.shapes.medium,
-                )
                 .clickable(onClick = onClick)
                 .testTag("gap_node_${node.id}"),
         ) {
@@ -314,7 +315,8 @@ private fun SkillInspectorCard(
     Card(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
         Column(
             modifier = Modifier

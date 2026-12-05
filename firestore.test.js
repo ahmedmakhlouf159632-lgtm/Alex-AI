@@ -56,6 +56,8 @@ function validSession(uid, ts) {
     practiceAttemptsCount: 0,
     retryCompleted: false,
     studentRetryWork: "",
+    topic: "Distributive Property with Negative Factors",
+    difficultyLevel: "intermediate",
     createdAt: ts,
     updatedAt: ts,
   };
@@ -119,6 +121,7 @@ function validGuidedSession(uid, ts) {
     understandingEvaluationPrompt: "Explain why dividing both sides by 2 kept the equation balanced.",
     finalUnderstandingPassed: false,
     guidedStatus: "active",
+    difficultyLevel: "foundational",
     createdAt: ts,
     updatedAt: ts,
   };
@@ -319,6 +322,14 @@ test("Owner can create, step through, and complete guided_sessions; blocks cross
     guidedRef.update({
       currentStepIndex: 4,
       updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Invalid difficultyLevel rejected
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("guided_sessions").doc("guide_bad_diff").set({
+      ...validGuidedSession(ALICE_UID, ts),
+      difficultyLevel: "genius_invalid",
     })
   );
 });

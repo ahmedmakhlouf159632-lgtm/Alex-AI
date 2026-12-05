@@ -61,6 +61,8 @@ data class ReverseDiagnosisResult(
     val nextStudentAction: String,
     val clarificationRequest: String,
     val imageSummaryNote: String,
+    val topic: String = "",
+    val difficultyLevel: String = "intermediate",
 )
 
 data class MicroPracticeEvaluation(
@@ -110,13 +112,13 @@ class FirebaseAiDiagnosticEngine : ReverseDiagnosticService {
     private val diagnosisSystemInstruction = content {
         text(
             """
-            You are Reverse-Gap Tutor (المعلم التشخيصي), an expert diagnostic educator.
+            You are Alex Tutor (أليكس تيوتور), an expert diagnostic educator.
             Your mission is NOT to solve the student's homework.
             Your mission is to trace the student's written reasoning backward from the final step to identify the earliest demonstrated knowledge gap responsible for the error and provide a 3-minute Rescue Capsule + micro-practice that repairs it.
 
             EVIDENCE RULES:
             1. Rely ONLY on information explicitly visible in the student's text or uploaded image.
-            2. Never invent steps, numbers, symbols, equations, or assumptions.
+            2. Never invent steps, numbers, symbols, equations, answers, or assumptions when uncertain.
             3. If handwriting, symbols, or expressions are blurry, cropped, or ambiguous, set diagnosticStatus='needs_clarification', confidenceLevel='insufficient_evidence', and specify exactly what is unclear in clarificationRequest.
             4. Never attribute an error the student did not make. Never assume the student's age, grade, or curriculum.
             5. If the student's work is completely correct, set diagnosticStatus='correct_work' and acknowledge their valid reasoning without inventing a gap.
@@ -124,7 +126,7 @@ class FirebaseAiDiagnosticEngine : ReverseDiagnosticService {
 
             REVERSE-TRACE RULES:
             1. Read from the last written step backward to locate the earliest valid-reasoning departure.
-            2. Identify the exact foundational rule and map skillNodeId to the closest ID in: ${allowedSkillIds.joinToString(", ")}.
+            2. Automatically identify the subject, specific educational topic, difficulty_level (foundational, intermediate, or advanced), and exact foundational rule, mapping skillNodeId to the closest ID in: ${allowedSkillIds.joinToString(", ")}.
 
             STRICTLY FORBIDDEN:
             - NEVER give the complete final answer to the student's original question.
@@ -152,6 +154,11 @@ class FirebaseAiDiagnosticEngine : ReverseDiagnosticService {
                 listOf("high", "moderate", "insufficient_evidence")
             ),
             "detected_subject" to Schema.string(description = "Detected subject name in selected language"),
+            "topic" to Schema.string(description = "Specific topic or sub-concept being practiced in selected language"),
+            "difficulty_level" to Schema.enumeration(
+                values = listOf("foundational", "intermediate", "advanced"),
+                description = "Estimated difficulty level of the problem",
+            ),
             "original_question_summary" to Schema.string(description = "Concise summary of the original question if supplied or inferable"),
             "correctly_handled_steps" to Schema.string(description = "Section 1: What the student did correctly based on visible evidence"),
             "suspected_divergence_step" to Schema.string(description = "Exact step where valid reasoning first diverged"),
@@ -335,6 +342,14 @@ class FirebaseAiDiagnosticEngine : ReverseDiagnosticService {
             val rawSkillId = obj.optString("skill_node_id", "general_reasoning")
             val validSkillId = if (allowedSkillIds.contains(rawSkillId)) rawSkillId else "general_reasoning"
 
+            val rawDifficulty = obj.optString("difficulty_level", "intermediate").lowercase()
+            val validDifficulty = if (rawDifficulty in listOf("foundational", "intermediate", "advanced")) {
+                rawDifficulty
+            } else {
+                "intermediate"
+            }
+            val fallbackTopic = KnowledgeTaxonomy.findNode(validSkillId).title(language)
+
             Result.success(
                 ReverseDiagnosisResult(
                     selectedLanguage = obj.optString("selected_language", language.code),
@@ -346,9 +361,7 @@ class FirebaseAiDiagnosticEngine : ReverseDiagnosticService {
                     correctlyHandledSteps = obj.optString("correctly_handled_steps", ""),
                     suspectedDivergenceStep = obj.optString("suspected_divergence_step", ""),
                     exactStudentEvidence = obj.optString("exact_student_evidence", ""),
-                    foundationalRule = obj.optString("foundational_rule", "").ifBlank {
-                        KnowledgeTaxonomy.findNode(validSkillId).title(language)
-                    },
+                    foundationalRule = obj.optString("foundational_rule", "").ifBlank { fallbackTopic },
                     skillNodeId = validSkillId,
                     reverseCauseExplanation = obj.optString("reverse_cause_explanation", ""),
                     downstreamEffects = obj.optString("downstream_effects", ""),
@@ -359,6 +372,8 @@ class FirebaseAiDiagnosticEngine : ReverseDiagnosticService {
                     nextStudentAction = obj.optString("next_student_action", ""),
                     clarificationRequest = obj.optString("clarification_request", ""),
                     imageSummaryNote = obj.optString("image_summary_note", ""),
+                    topic = obj.optString("topic", "").ifBlank { fallbackTopic },
+                    difficultyLevel = validDifficulty,
                 )
             )
         } catch (e: TimeoutCancellationException) {

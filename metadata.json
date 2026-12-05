@@ -1,6 +1,6 @@
 {
-  "name": "Reverse-Gap Tutor",
-  "description": "AI-powered reverse diagnostic tutor that traces student reasoning backward to uncover and repair foundational knowledge gaps.",
+  "name": "Alex Tutor",
+  "description": "Alex Tutor — AI-powered Guided Problem Solver and Reverse-Gap Diagnostic learning platform.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

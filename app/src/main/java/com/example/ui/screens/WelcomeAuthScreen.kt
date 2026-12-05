@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -62,6 +64,9 @@ import com.example.auth.onGoogleSignInClicked
 import com.example.i18n.AppStrings
 import com.example.ui.components.ErrorBanner
 import com.example.ui.components.LtrMathBlock
+import com.example.ui.theme.AlexIndigo
+import com.example.ui.theme.AlexIndigoDeep
+import com.example.ui.theme.AlexTealDeep
 
 @Composable
 fun WelcomeAuthScreen(
@@ -144,7 +149,7 @@ fun WelcomeAuthScreen(
             // Hero Card with custom editorial illustration
             Card(
                 shape = MaterialTheme.shapes.large,
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary),
+                colors = CardDefaults.cardColors(containerColor = AlexIndigoDeep),
                 elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
             ) {
                 Column {
@@ -160,11 +165,8 @@ fun WelcomeAuthScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        MaterialTheme.colorScheme.primary,
-                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.94f),
-                                    )
+                                Brush.linearGradient(
+                                    listOf(AlexIndigo, AlexIndigoDeep, AlexTealDeep)
                                 )
                             )
                             .padding(20.dp),
@@ -173,12 +175,12 @@ fun WelcomeAuthScreen(
                             Text(
                                 text = strings.heroHeadline,
                                 style = MaterialTheme.typography.headlineMedium,
-                                color = MaterialTheme.colorScheme.onPrimary,
+                                color = Color.White,
                             )
                             Text(
                                 text = strings.heroSubhead,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.88f),
+                                color = Color.White.copy(alpha = 0.88f),
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Button(
@@ -202,8 +204,8 @@ fun WelcomeAuthScreen(
                                 },
                                 enabled = !isLoading,
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.secondary,
-                                    contentColor = MaterialTheme.colorScheme.onSecondary,
+                                    containerColor = Color.White,
+                                    contentColor = AlexIndigoDeep,
                                 ),
                                 shape = MaterialTheme.shapes.medium,
                                 modifier = Modifier
@@ -214,7 +216,7 @@ fun WelcomeAuthScreen(
                                 if (isLoading) {
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(22.dp),
-                                        color = MaterialTheme.colorScheme.onSecondary,
+                                        color = AlexIndigoDeep,
                                         strokeWidth = 2.5.dp,
                                     )
                                 } else {
@@ -239,6 +241,7 @@ fun WelcomeAuthScreen(
                 ErrorBanner(
                     title = strings.authErrorPrefix,
                     message = authError.orEmpty(),
+                    onDismiss = { authError = null },
                 )
             }
 
@@ -246,7 +249,8 @@ fun WelcomeAuthScreen(
             Card(
                 shape = MaterialTheme.shapes.medium,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(
@@ -374,7 +378,8 @@ private fun HowItWorksCard(
     Card(
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
         Row(
             modifier = Modifier

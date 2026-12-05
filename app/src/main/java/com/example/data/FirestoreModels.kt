@@ -51,6 +51,8 @@ data class DiagnosticSessionDoc(
     val practiceAttemptsCount: Long = 0L,
     val retryCompleted: Boolean = false,
     val studentRetryWork: String = "",
+    val topic: String = "",
+    val difficultyLevel: String = "intermediate",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 )
@@ -117,6 +119,7 @@ data class GuidedSessionDoc(
     val understandingEvaluationPrompt: String = "",
     val finalUnderstandingPassed: Boolean = false,
     val guidedStatus: String = "active",
+    val difficultyLevel: String = "intermediate",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 )

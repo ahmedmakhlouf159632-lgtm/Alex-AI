@@ -65,7 +65,9 @@ service cloud.firestore {
              data.practicePassed is bool &&
              data.practiceAttemptsCount is int && data.practiceAttemptsCount >= 0 && data.practiceAttemptsCount <= 100 &&
              data.retryCompleted is bool &&
-             data.studentRetryWork is string && data.studentRetryWork.size() <= 4000;
+             data.studentRetryWork is string && data.studentRetryWork.size() <= 4000 &&
+             (!('topic' in data) || (data.topic is string && data.topic.size() <= 160)) &&
+             (!('difficultyLevel' in data) || data.difficultyLevel in ['foundational', 'intermediate', 'advanced']);
     }
 
     function isValidSkillMastery(data, userId, skillId) {
@@ -121,7 +123,8 @@ service cloud.firestore {
              data.latestCoachingFeedback is string && data.latestCoachingFeedback.size() <= 2000 &&
              data.understandingEvaluationPrompt is string && data.understandingEvaluationPrompt.size() <= 1200 &&
              data.finalUnderstandingPassed is bool &&
-             data.guidedStatus in ['active', 'needs_clarification', 'completed'];
+             data.guidedStatus in ['active', 'needs_clarification', 'completed'] &&
+             (!('difficultyLevel' in data) || data.difficultyLevel in ['foundational', 'intermediate', 'advanced']);
     }
 
     match /users/{userId} {
@@ -169,6 +172,7 @@ service cloud.firestore {
                            'rescueCapsuleExplanation', 'workedMiniExample', 'microPracticeQuestion',
                            'practiceHint', 'nextStudentAction', 'clarificationRequest',
                            'practicePassed', 'practiceAttemptsCount', 'retryCompleted', 'studentRetryWork',
+                           'topic', 'difficultyLevel',
                            'createdAt', 'updatedAt'
                          ]) &&
                          incoming().keys().hasOnly([
@@ -285,7 +289,8 @@ service cloud.firestore {
                            'firstStepPrompt', 'firstStepReason', 'nextStudentPrompt',
                            'suggestedChoices', 'currentStepIndex', 'completedStepsLog',
                            'latestCoachingFeedback', 'understandingEvaluationPrompt',
-                           'finalUnderstandingPassed', 'guidedStatus', 'createdAt', 'updatedAt'
+                           'finalUnderstandingPassed', 'guidedStatus', 'difficultyLevel',
+                           'createdAt', 'updatedAt'
                          ]) &&
                          incoming().keys().hasOnly([
                            'userId', 'subject', 'language', 'originalQuestion',
