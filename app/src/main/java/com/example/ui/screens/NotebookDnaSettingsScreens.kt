@@ -513,6 +513,8 @@ fun SettingsScreen(
     currentLanguage: AppLanguage,
     dailyGoalMinutes: Int,
     userEmail: String?,
+    hasProAccess: Boolean = false,
+    onOpenSubscriptions: () -> Unit = {},
     onBack: () -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
     onDailyGoalChange: (Int) -> Unit,
@@ -543,6 +545,40 @@ fun SettingsScreen(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                Card(
+                    shape = MaterialTheme.shapes.medium,
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (hasProAccess) {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                        },
+                    ),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(strings.proScreenTitle, style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = if (hasProAccess) strings.activePlanBadge else strings.proHeroHeadline,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Button(
+                            onClick = onOpenSubscriptions,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("settings_open_subscriptions_button"),
+                        ) {
+                            Text(strings.proNavBadge)
+                        }
+                    }
+                }
+
                 Card(
                     shape = MaterialTheme.shapes.medium,
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),

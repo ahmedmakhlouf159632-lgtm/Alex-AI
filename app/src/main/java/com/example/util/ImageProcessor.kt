@@ -3,7 +3,10 @@ package com.example.util
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Matrix
+import android.graphics.pdf.PdfRenderer
 import android.media.ExifInterface
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
@@ -11,6 +14,7 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlin.math.max
+import kotlin.math.min
 
 data class ProcessedSolutionImage(
     val bitmap: Bitmap,
@@ -18,10 +22,12 @@ data class ProcessedSolutionImage(
     val width: Int,
     val height: Int,
     val rotationDegrees: Int = 0,
+    val sourceLabel: String = "Photo",
 )
 
 object ImageProcessor {
     private const val MAX_DIMENSION_PX = 1600
+    private const val PDF_MAX_DIMENSION_PX = 1400
     private const val JPEG_QUALITY = 84
 
     fun createTempCaptureUri(context: Context): Uri {
@@ -38,6 +44,7 @@ object ImageProcessor {
         context: Context,
         uri: Uri,
         extraRotationDegrees: Int = 0,
+        sourceLabel: String = "Photo",
     ): Result<ProcessedSolutionImage> = withContext(Dispatchers.IO) {
         try {
             val exifRotation = context.contentResolver.openInputStream(uri)?.use { stream ->
@@ -91,7 +98,6 @@ object ImageProcessor {
                 rotated
             }
 
-            // Re-encode to JPEG in memory to compress cleanly & strip EXIF metadata
             val out = ByteArrayOutputStream()
             scaled.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
             val bytes = out.toByteArray()
@@ -105,8 +111,63 @@ object ImageProcessor {
                     width = cleanBitmap.width,
                     height = cleanBitmap.height,
                     rotationDegrees = extraRotationDegrees,
+                    sourceLabel = sourceLabel,
                 )
             )
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun loadPdfPages(
+        context: Context,
+        uri: Uri,
+        maxPages: Int = 4,
+    ): Result<List<ProcessedSolutionImage>> = withContext(Dispatchers.IO) {
+        try {
+            val pfd = context.contentResolver.openFileDescriptor(uri, "r")
+                ?: return@withContext Result.failure(IllegalArgumentException("Unable to open PDF file."))
+
+            pfd.use { descriptor ->
+                PdfRenderer(descriptor).use { renderer ->
+                    val count = min(renderer.pageCount, maxPages)
+                    if (count <= 0) {
+                        return@withContext Result.failure(IllegalArgumentException("PDF has no readable pages."))
+                    }
+                    val rendered = mutableListOf<ProcessedSolutionImage>()
+                    for (index in 0 until count) {
+                        renderer.openPage(index).use { page ->
+                            val scale = min(
+                                PDF_MAX_DIMENSION_PX.toFloat() / max(page.width, 1).toFloat(),
+                                2.0f,
+                            ).coerceAtLeast(1.0f)
+                            val targetW = (page.width * scale).toInt().coerceAtMost(PDF_MAX_DIMENSION_PX).coerceAtLeast(1)
+                            val targetH = (page.height * scale).toInt().coerceAtMost(PDF_MAX_DIMENSION_PX).coerceAtLeast(1)
+                            val rawBitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+                            Canvas(rawBitmap).drawColor(Color.WHITE)
+                            page.render(rawBitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+
+                            val out = ByteArrayOutputStream()
+                            rawBitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+                            val bytes = out.toByteArray()
+                            val clean = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: rawBitmap
+                            if (clean != rawBitmap) rawBitmap.recycle()
+
+                            rendered.add(
+                                ProcessedSolutionImage(
+                                    bitmap = clean,
+                                    compressedBytesCount = bytes.size,
+                                    width = clean.width,
+                                    height = clean.height,
+                                    rotationDegrees = 0,
+                                    sourceLabel = "PDF p.${index + 1}",
+                                )
+                            )
+                        }
+                    }
+                    Result.success(rendered)
+                }
+            }
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -124,6 +185,7 @@ object ImageProcessor {
             width = rotated.width,
             height = rotated.height,
             rotationDegrees = (source.rotationDegrees + deltaDegrees) % 360,
+            sourceLabel = source.sourceLabel,
         )
     }
 }

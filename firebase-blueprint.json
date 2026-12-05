@@ -156,6 +156,76 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "GuidedSession": {
+      "title": "GuidedSession",
+      "description": "Mode A interactive step-by-step guided problem solving session without prior student attempt.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "subject": { "type": "string" },
+        "language": { "type": "string", "enum": ["en", "ar"] },
+        "originalQuestion": { "type": "string" },
+        "attachmentsCount": { "type": "integer" },
+        "attachmentsSummary": { "type": "string" },
+        "needsClarification": { "type": "boolean" },
+        "clarificationRequest": { "type": "string" },
+        "detectedSubject": { "type": "string" },
+        "relevantConcept": { "type": "string" },
+        "skillNodeId": { "type": "string" },
+        "understandExplanation": { "type": "string" },
+        "givenInfo": { "type": "string" },
+        "whatIsAsked": { "type": "string" },
+        "approachName": { "type": "string" },
+        "approachWhy": { "type": "string" },
+        "foundationalPrerequisites": { "type": "string" },
+        "firstStepPrompt": { "type": "string" },
+        "firstStepReason": { "type": "string" },
+        "nextStudentPrompt": { "type": "string" },
+        "suggestedChoices": { "type": "array" },
+        "currentStepIndex": { "type": "integer" },
+        "completedStepsLog": { "type": "array" },
+        "latestCoachingFeedback": { "type": "string" },
+        "understandingEvaluationPrompt": { "type": "string" },
+        "finalUnderstandingPassed": { "type": "boolean" },
+        "guidedStatus": {
+          "type": "string",
+          "enum": ["active", "needs_clarification", "completed"]
+        },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": [
+        "userId",
+        "subject",
+        "language",
+        "originalQuestion",
+        "attachmentsCount",
+        "attachmentsSummary",
+        "needsClarification",
+        "clarificationRequest",
+        "detectedSubject",
+        "relevantConcept",
+        "skillNodeId",
+        "understandExplanation",
+        "givenInfo",
+        "whatIsAsked",
+        "approachName",
+        "approachWhy",
+        "foundationalPrerequisites",
+        "firstStepPrompt",
+        "firstStepReason",
+        "nextStudentPrompt",
+        "suggestedChoices",
+        "currentStepIndex",
+        "completedStepsLog",
+        "latestCoachingFeedback",
+        "understandingEvaluationPrompt",
+        "finalUnderstandingPassed",
+        "guidedStatus",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -166,6 +236,10 @@
     "/users/{userId}/diagnostic_sessions/{sessionId}": {
       "schema": { "$ref": "#/entities/DiagnosticSession" },
       "description": "User-scoped reverse diagnostic sessions and retry records."
+    },
+    "/users/{userId}/guided_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/GuidedSession" },
+      "description": "User-scoped interactive guided problem-solving sessions."
     },
     "/users/{userId}/skill_mastery/{skillId}": {
       "schema": { "$ref": "#/entities/SkillMastery" },

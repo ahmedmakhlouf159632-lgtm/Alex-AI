@@ -3,11 +3,16 @@ package com.example.ui
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.ai.FirebaseAiGuidedSolverEngine
+import com.example.ai.GuidedFinalEvaluation
+import com.example.ai.GuidedSolverService
+import com.example.ai.GuidedStepFeedback
 import com.example.ai.MicroPracticeEvaluation
 import com.example.ai.RetryVerificationResult
 import com.example.ai.ReverseDiagnosticService
 import com.example.data.DiagnosticSessionDoc
 import com.example.data.FormulaNoteDoc
+import com.example.data.GuidedSessionDoc
 import com.example.data.SkillMasteryDoc
 import com.example.data.TutorRepository
 import com.example.data.UserProfileDoc
@@ -63,6 +68,26 @@ data class SessionInteractionState(
     val noteSavedBanner: Boolean = false,
 )
 
+data class GuidedDraftState(
+    val selectedSubject: String = "Auto-detect",
+    val questionText: String = "",
+    val attachments: List<ProcessedSolutionImage> = emptyList(),
+    val attachmentsProcessing: Boolean = false,
+)
+
+data class GuidedSessionInteractionState(
+    val activeSessionId: String? = null,
+    val stepInput: String = "",
+    val submittingStep: Boolean = false,
+    val latestStepFeedback: GuidedStepFeedback? = null,
+    val readyForFinalCheck: Boolean = false,
+    val reflectionInput: String = "",
+    val verifyingUnderstanding: Boolean = false,
+    val finalEvaluation: GuidedFinalEvaluation? = null,
+    val noteSavedBanner: Boolean = false,
+    val error: String? = null,
+)
+
 class TutorViewModel(
     private val repository: TutorRepository,
     private val aiService: ReverseDiagnosticService,
@@ -70,6 +95,7 @@ class TutorViewModel(
     initialDisplayName: String,
     initialLanguage: AppLanguage,
     initialGoalMinutes: Int,
+    private val guidedService: GuidedSolverService = FirebaseAiGuidedSolverEngine(),
 ) : ViewModel() {
 
     private companion object {
@@ -143,6 +169,20 @@ class TutorViewModel(
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), DataUiState.Loading)
 
+    val guidedSessionsState: StateFlow<DataUiState<List<GuidedSessionDoc>>> =
+        repository.observeGuidedSessions(currentUserId)
+            .map<List<GuidedSessionDoc>, DataUiState<List<GuidedSessionDoc>>> { DataUiState.Success(it) }
+            .catch { err ->
+                val fsErr = generateSequence(err) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (fsErr == null && err is CancellationException) throw err
+                val root = fsErr ?: err
+                Log.w(TAG, "Error observing guided sessions", root)
+                emit(DataUiState.Error(root.message ?: "Failed to load guided sessions"))
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), DataUiState.Loading)
+
     private val _draft = MutableStateFlow(WorkspaceDraftState())
     val draft: StateFlow<WorkspaceDraftState> = _draft.asStateFlow()
 
@@ -151,6 +191,15 @@ class TutorViewModel(
 
     private val _sessionUi = MutableStateFlow(SessionInteractionState())
     val sessionUi: StateFlow<SessionInteractionState> = _sessionUi.asStateFlow()
+
+    private val _guidedDraft = MutableStateFlow(GuidedDraftState())
+    val guidedDraft: StateFlow<GuidedDraftState> = _guidedDraft.asStateFlow()
+
+    private val _guidedFlowState = MutableStateFlow<DiagnosticFlowState>(DiagnosticFlowState.Idle)
+    val guidedFlowState: StateFlow<DiagnosticFlowState> = _guidedFlowState.asStateFlow()
+
+    private val _guidedUi = MutableStateFlow(GuidedSessionInteractionState())
+    val guidedUi: StateFlow<GuidedSessionInteractionState> = _guidedUi.asStateFlow()
 
     fun selectSubject(subjectId: String) {
         _draft.value = _draft.value.copy(selectedSubject = subjectId)
@@ -446,6 +495,249 @@ class TutorViewModel(
     fun resetLearningHistory() {
         viewModelScope.launch {
             repository.resetAllLearningData()
+        }
+    }
+
+    // --- Mode A: Guided Problem Solver ---
+
+    fun selectGuidedSubject(subjectId: String) {
+        _guidedDraft.value = _guidedDraft.value.copy(selectedSubject = subjectId)
+    }
+
+    fun updateGuidedQuestion(text: String) {
+        _guidedDraft.value = _guidedDraft.value.copy(questionText = text)
+    }
+
+    fun insertGuidedMathSymbol(symbol: String) {
+        val current = _guidedDraft.value.questionText
+        val separator = if (current.isEmpty() || current.endsWith(" ") || current.endsWith("\n")) "" else " "
+        _guidedDraft.value = _guidedDraft.value.copy(questionText = "$current$separator$symbol")
+    }
+
+    fun appendGuidedVoiceTranscript(transcript: String) {
+        val clean = transcript.trim()
+        if (clean.isBlank()) return
+        val current = _guidedDraft.value.questionText
+        val combined = if (current.isBlank()) clean else "$current\n$clean"
+        _guidedDraft.value = _guidedDraft.value.copy(questionText = combined)
+    }
+
+    fun setGuidedAttachmentsProcessing(processing: Boolean) {
+        _guidedDraft.value = _guidedDraft.value.copy(attachmentsProcessing = processing)
+    }
+
+    fun addGuidedAttachments(items: List<ProcessedSolutionImage>) {
+        if (items.isEmpty()) {
+            _guidedDraft.value = _guidedDraft.value.copy(attachmentsProcessing = false)
+            return
+        }
+        val combined = (_guidedDraft.value.attachments + items).take(5)
+        _guidedDraft.value = _guidedDraft.value.copy(attachments = combined, attachmentsProcessing = false)
+    }
+
+    fun rotateGuidedAttachment(index: Int, rotated: ProcessedSolutionImage) {
+        val list = _guidedDraft.value.attachments.toMutableList()
+        if (index in list.indices) {
+            list[index] = rotated
+            _guidedDraft.value = _guidedDraft.value.copy(attachments = list)
+        }
+    }
+
+    fun removeGuidedAttachment(index: Int) {
+        val list = _guidedDraft.value.attachments.toMutableList()
+        if (index in list.indices) {
+            list.removeAt(index)
+            _guidedDraft.value = _guidedDraft.value.copy(attachments = list)
+        }
+    }
+
+    fun loadGuidedSampleQuestion(language: AppLanguage) {
+        _guidedDraft.value = if (language == AppLanguage.ARABIC) {
+            GuidedDraftState(
+                selectedSubject = "Algebra",
+                questionText = "حل المعادلة التالية خطوة بخطوة: 3(2x - 4) + 5 = 23",
+            )
+        } else {
+            GuidedDraftState(
+                selectedSubject = "Algebra",
+                questionText = "Solve for x: 3(2x - 4) + 5 = 23",
+            )
+        }
+        _guidedFlowState.value = DiagnosticFlowState.Idle
+    }
+
+    fun dismissGuidedError() {
+        _guidedFlowState.value = DiagnosticFlowState.Idle
+    }
+
+    fun runGuidedAnalysis(language: AppLanguage, onSessionReady: (String) -> Unit) {
+        val current = _guidedDraft.value
+        if (current.questionText.isBlank() && current.attachments.isEmpty()) {
+            _guidedFlowState.value = DiagnosticFlowState.Error(
+                if (language == AppLanguage.ARABIC) {
+                    "يرجى كتابة السؤال أو إرفاق صور أو ملف PDF أو تسجيل السؤال صوتياً أولاً."
+                } else {
+                    "Please type a question, attach photos/PDF, or dictate your question first."
+                }
+            )
+            return
+        }
+
+        viewModelScope.launch {
+            _guidedFlowState.value = DiagnosticFlowState.Loading(stage = 0)
+            val bitmaps = current.attachments.map { it.bitmap }
+            val summary = current.attachments.joinToString(", ") { it.sourceLabel }
+            val result = guidedService.analyzeQuestion(
+                language = language,
+                subject = current.selectedSubject,
+                questionText = current.questionText,
+                attachments = bitmaps,
+                onStageUpdate = { stage ->
+                    _guidedFlowState.value = DiagnosticFlowState.Loading(stage)
+                },
+            )
+            result.fold(
+                onSuccess = { analysis ->
+                    val saved = repository.saveGuidedSession(
+                        subject = current.selectedSubject,
+                        language = language,
+                        originalQuestion = current.questionText,
+                        attachmentsCount = current.attachments.size,
+                        attachmentsSummary = summary,
+                        analysis = analysis,
+                    )
+                    saved.fold(
+                        onSuccess = { sessionId ->
+                            openGuidedSession(sessionId)
+                            _guidedFlowState.value = DiagnosticFlowState.Ready(sessionId)
+                            onSessionReady(sessionId)
+                        },
+                        onFailure = { err ->
+                            _guidedFlowState.value = DiagnosticFlowState.Error(
+                                err.localizedMessage ?: "Failed to save guided session."
+                            )
+                        }
+                    )
+                },
+                onFailure = { err ->
+                    _guidedFlowState.value = DiagnosticFlowState.Error(
+                        err.localizedMessage ?: "Unable to analyze this question right now."
+                    )
+                }
+            )
+        }
+    }
+
+    fun openGuidedSession(sessionId: String) {
+        _guidedUi.value = GuidedSessionInteractionState(activeSessionId = sessionId)
+    }
+
+    fun updateGuidedStepInput(text: String) {
+        _guidedUi.value = _guidedUi.value.copy(stepInput = text, error = null)
+    }
+
+    fun submitGuidedStep(session: GuidedSessionDoc, language: AppLanguage, submittedText: String? = null) {
+        val answer = (submittedText ?: _guidedUi.value.stepInput).trim()
+        if (answer.isBlank()) return
+
+        viewModelScope.launch {
+            _guidedUi.value = _guidedUi.value.copy(submittingStep = true, error = null)
+            val result = guidedService.evaluateGuidedStep(
+                language = language,
+                questionText = session.originalQuestion,
+                approachName = session.approachName,
+                completedSteps = session.completedStepsLog,
+                currentPrompt = session.nextStudentPrompt,
+                studentInput = answer,
+            )
+            result.fold(
+                onSuccess = { feedback ->
+                    if (feedback.stepAccepted) {
+                        val stepEntry = feedback.verifiedStepSummary.ifBlank { answer }
+                        val updatedLog = session.completedStepsLog + stepEntry
+                        repository.advanceGuidedStep(
+                            sessionId = session.id,
+                            nextStepIndex = session.currentStepIndex + 1L,
+                            completedStepsLog = updatedLog,
+                            nextStudentPrompt = feedback.nextStudentPrompt,
+                            suggestedChoices = feedback.suggestedChoices,
+                            coachingFeedback = feedback.feedbackMessage,
+                        )
+                    }
+                    _guidedUi.value = _guidedUi.value.copy(
+                        submittingStep = false,
+                        stepInput = if (feedback.stepAccepted) "" else _guidedUi.value.stepInput,
+                        latestStepFeedback = feedback,
+                        readyForFinalCheck = feedback.readyForFinalCheck || _guidedUi.value.readyForFinalCheck,
+                    )
+                },
+                onFailure = { err ->
+                    _guidedUi.value = _guidedUi.value.copy(
+                        submittingStep = false,
+                        error = err.localizedMessage ?: "Could not review this step.",
+                    )
+                }
+            )
+        }
+    }
+
+    fun updateGuidedReflection(text: String) {
+        _guidedUi.value = _guidedUi.value.copy(reflectionInput = text, error = null)
+    }
+
+    fun submitGuidedUnderstanding(session: GuidedSessionDoc, language: AppLanguage) {
+        val reflection = _guidedUi.value.reflectionInput.trim()
+        if (reflection.isBlank()) return
+
+        viewModelScope.launch {
+            _guidedUi.value = _guidedUi.value.copy(verifyingUnderstanding = true, error = null)
+            val result = guidedService.evaluateFinalUnderstanding(
+                language = language,
+                questionText = session.originalQuestion,
+                approachName = session.approachName,
+                completedSteps = session.completedStepsLog,
+                studentReflection = reflection,
+            )
+            result.fold(
+                onSuccess = { eval ->
+                    if (eval.understood) {
+                        repository.completeGuidedSession(
+                            sessionId = session.id,
+                            skillNodeId = session.skillNodeId,
+                            finalStepIndex = (session.currentStepIndex + 1L).coerceAtLeast(4L),
+                            completedStepsLog = session.completedStepsLog + reflection,
+                            coachingFeedback = eval.feedbackMessage,
+                            evidenceSummary = eval.masterySummary.ifBlank { session.approachName },
+                        )
+                    }
+                    _guidedUi.value = _guidedUi.value.copy(
+                        verifyingUnderstanding = false,
+                        finalEvaluation = eval,
+                    )
+                },
+                onFailure = { err ->
+                    _guidedUi.value = _guidedUi.value.copy(
+                        verifyingUnderstanding = false,
+                        error = err.localizedMessage ?: "Could not verify understanding.",
+                    )
+                }
+            )
+        }
+    }
+
+    fun saveGuidedRuleToNotebook(session: GuidedSessionDoc) {
+        viewModelScope.launch {
+            val eval = _guidedUi.value.finalEvaluation
+            val res = repository.saveFormulaNote(
+                subject = session.detectedSubject.ifBlank { session.subject },
+                ruleTitle = eval?.ruleTitle?.ifBlank { session.approachName } ?: session.approachName,
+                ruleSummary = eval?.ruleSummary?.ifBlank { session.approachWhy } ?: session.approachWhy,
+                workedExample = eval?.workedExample?.ifBlank { session.firstStepPrompt } ?: session.firstStepPrompt,
+                personalNote = session.originalQuestion,
+            )
+            if (res.isSuccess) {
+                _guidedUi.value = _guidedUi.value.copy(noteSavedBanner = true)
+            }
         }
     }
 }

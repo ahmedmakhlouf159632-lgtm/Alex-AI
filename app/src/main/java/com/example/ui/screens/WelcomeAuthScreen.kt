@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,10 +53,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import coil.compose.AsyncImage
 import com.example.R
 import com.example.auth.onGoogleSignInClicked
 import com.example.i18n.AppStrings
@@ -72,7 +71,9 @@ fun WelcomeAuthScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManagerLazy = remember(context) {
+        lazy(LazyThreadSafetyMode.NONE) { CredentialManager.create(context) }
+    }
 
     var isLoading by remember { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
@@ -104,8 +105,8 @@ fun WelcomeAuthScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.ic_launcher_art),
+                    AsyncImage(
+                        model = R.drawable.ic_launcher_art,
                         contentDescription = strings.appName,
                         modifier = Modifier
                             .size(40.dp)
@@ -147,8 +148,8 @@ fun WelcomeAuthScreen(
                 elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
             ) {
                 Column {
-                    Image(
-                        painter = painterResource(id = R.drawable.img_hero_reverse_gap),
+                    AsyncImage(
+                        model = R.drawable.img_hero_reverse_gap,
                         contentDescription = strings.heroHeadline,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -186,7 +187,7 @@ fun WelcomeAuthScreen(
                                     authError = null
                                     onGoogleSignInClicked(
                                         context = context,
-                                        credentialManager = credentialManager,
+                                        credentialManager = credentialManagerLazy.value,
                                         onAuthSuccess = {
                                             isLoading = false
                                             onAuthSuccess()

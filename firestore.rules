@@ -91,6 +91,39 @@ service cloud.firestore {
              data.personalNote is string && data.personalNote.size() <= 2000;
     }
 
+    function isValidGuidedSession(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 64 &&
+             data.language in ['en', 'ar'] &&
+             data.originalQuestion is string && data.originalQuestion.size() <= 4000 &&
+             data.attachmentsCount is int && data.attachmentsCount >= 0 && data.attachmentsCount <= 10 &&
+             data.attachmentsSummary is string && data.attachmentsSummary.size() <= 500 &&
+             data.needsClarification is bool &&
+             data.clarificationRequest is string && data.clarificationRequest.size() <= 1000 &&
+             data.detectedSubject is string && data.detectedSubject.size() >= 1 && data.detectedSubject.size() <= 64 &&
+             data.relevantConcept is string && data.relevantConcept.size() >= 1 && data.relevantConcept.size() <= 200 &&
+             data.skillNodeId is string && data.skillNodeId.size() >= 1 && data.skillNodeId.size() <= 64 &&
+             data.understandExplanation is string && data.understandExplanation.size() <= 2500 &&
+             data.givenInfo is string && data.givenInfo.size() <= 1500 &&
+             data.whatIsAsked is string && data.whatIsAsked.size() <= 1500 &&
+             data.approachName is string && data.approachName.size() <= 200 &&
+             data.approachWhy is string && data.approachWhy.size() <= 2000 &&
+             data.foundationalPrerequisites is string && data.foundationalPrerequisites.size() <= 1000 &&
+             data.firstStepPrompt is string && data.firstStepPrompt.size() <= 1500 &&
+             data.firstStepReason is string && data.firstStepReason.size() <= 1500 &&
+             data.nextStudentPrompt is string && data.nextStudentPrompt.size() <= 1200 &&
+             data.suggestedChoices is list && data.suggestedChoices.size() <= 6 &&
+             (data.suggestedChoices.size() == 0 || data.suggestedChoices[0] is string) &&
+             data.currentStepIndex is int && data.currentStepIndex >= 1 && data.currentStepIndex <= 20 &&
+             data.completedStepsLog is list && data.completedStepsLog.size() <= 20 &&
+             (data.completedStepsLog.size() == 0 || data.completedStepsLog[0] is string) &&
+             data.latestCoachingFeedback is string && data.latestCoachingFeedback.size() <= 2000 &&
+             data.understandingEvaluationPrompt is string && data.understandingEvaluationPrompt.size() <= 1200 &&
+             data.finalUnderstandingPassed is bool &&
+             data.guidedStatus in ['active', 'needs_clarification', 'completed'];
+    }
+
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
       allow list: if false;
@@ -235,6 +268,59 @@ service cloud.firestore {
                          ]);
 
         allow delete: if isOwner(userId) && isValidId(noteId);
+      }
+
+      match /guided_sessions/{sessionId} {
+        allow get: if isOwner(userId) && isValidId(sessionId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(sessionId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'subject', 'language', 'originalQuestion',
+                           'attachmentsCount', 'attachmentsSummary', 'needsClarification',
+                           'clarificationRequest', 'detectedSubject', 'relevantConcept',
+                           'skillNodeId', 'understandExplanation', 'givenInfo', 'whatIsAsked',
+                           'approachName', 'approachWhy', 'foundationalPrerequisites',
+                           'firstStepPrompt', 'firstStepReason', 'nextStudentPrompt',
+                           'suggestedChoices', 'currentStepIndex', 'completedStepsLog',
+                           'latestCoachingFeedback', 'understandingEvaluationPrompt',
+                           'finalUnderstandingPassed', 'guidedStatus', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'subject', 'language', 'originalQuestion',
+                           'attachmentsCount', 'attachmentsSummary', 'needsClarification',
+                           'clarificationRequest', 'detectedSubject', 'relevantConcept',
+                           'skillNodeId', 'understandExplanation', 'givenInfo', 'whatIsAsked',
+                           'approachName', 'approachWhy', 'foundationalPrerequisites',
+                           'firstStepPrompt', 'firstStepReason', 'nextStudentPrompt',
+                           'suggestedChoices', 'currentStepIndex', 'completedStepsLog',
+                           'latestCoachingFeedback', 'understandingEvaluationPrompt',
+                           'finalUnderstandingPassed', 'guidedStatus', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidGuidedSession(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(sessionId) &&
+                         isValidGuidedSession(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         !(existing().guidedStatus == 'completed' && existing().finalUnderstandingPassed == true) &&
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'currentStepIndex', 'completedStepsLog', 'nextStudentPrompt',
+                             'suggestedChoices', 'latestCoachingFeedback', 'updatedAt'
+                           ]) ||
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'finalUnderstandingPassed', 'guidedStatus', 'latestCoachingFeedback',
+                             'completedStepsLog', 'currentStepIndex', 'updatedAt'
+                           ])
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(sessionId);
       }
     }
   }

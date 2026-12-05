@@ -1,5 +1,8 @@
 package com.example
 
+import com.example.billing.BillingUiState
+import com.example.billing.SubscriptionCatalog
+import com.example.data.GuidedSessionDoc
 import com.example.domain.KnowledgeTaxonomy
 import com.example.domain.MasteryState
 import com.example.i18n.AppLanguage
@@ -28,6 +31,21 @@ class ReverseGapDomainTest {
     }
 
     @Test
+    fun `subjects cover all requested global domains including Auto-detect`() {
+        val subjectIds = KnowledgeTaxonomy.subjects.map { it.id }.toSet()
+        val expected = setOf(
+            "Auto-detect", "Mathematics", "Algebra", "Geometry", "Physics",
+            "Chemistry", "Biology", "English", "Arabic", "Programming",
+            "Logical Reasoning", "Other",
+        )
+        assertTrue(subjectIds.containsAll(expected))
+        KnowledgeTaxonomy.subjects.forEach { opt ->
+            assertFalse(opt.label(AppLanguage.ENGLISH).isBlank())
+            assertFalse(opt.label(AppLanguage.ARABIC).isBlank())
+        }
+    }
+
+    @Test
     fun `bilingual strings provide distinct non-empty English and Arabic copy`() {
         val en = stringsFor(AppLanguage.ENGLISH)
         val ar = stringsFor(AppLanguage.ARABIC)
@@ -37,6 +55,9 @@ class ReverseGapDomainTest {
         assertFalse(en.heroHeadline.isBlank())
         assertFalse(ar.heroHeadline.isBlank())
         assertFalse(en.diagnosePrimaryButton == ar.diagnosePrimaryButton)
+        assertFalse(en.modeAButton == ar.modeAButton)
+        assertEquals("Guide Me Through This Question", en.modeAButton)
+        assertEquals("ساعدني في حل هذا السؤال خطوة بخطوة", ar.modeAButton)
         assertNotNull(en.section2TurningPoint)
         assertNotNull(ar.section2TurningPoint)
     }
@@ -48,4 +69,20 @@ class ReverseGapDomainTest {
         assertEquals(MasteryState.NOT_ASSESSED, MasteryState.fromWire("unexpected_future_value"))
         assertEquals(MasteryState.NOT_ASSESSED, MasteryState.fromWire(null))
     }
+
+    @Test
+    fun `subscription catalog and billing state expose expected SKUs and entitlement logic`() {
+        assertEquals(3, SubscriptionCatalog.allSubscriptionIds.size)
+        assertTrue(SubscriptionCatalog.PRODUCT_PRO_MONTHLY in SubscriptionCatalog.allSubscriptionIds)
+        assertTrue(SubscriptionCatalog.PRODUCT_PRO_ANNUAL in SubscriptionCatalog.allSubscriptionIds)
+        assertTrue(SubscriptionCatalog.PRODUCT_EDUCATOR_MONTHLY in SubscriptionCatalog.allSubscriptionIds)
+
+        assertFalse(BillingUiState().hasActivePro)
+        assertTrue(BillingUiState(activeProductIds = setOf(SubscriptionCatalog.PRODUCT_PRO_ANNUAL)).hasActivePro)
+
+        val guidedDefault = GuidedSessionDoc()
+        assertEquals("active", guidedDefault.guidedStatus)
+        assertFalse(guidedDefault.finalUnderstandingPassed)
+    }
 }
+

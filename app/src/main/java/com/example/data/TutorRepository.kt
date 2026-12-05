@@ -2,6 +2,7 @@ package com.example.data
 
 import android.content.Context
 import com.example.R
+import com.example.ai.GuidedAnalysisResult
 import com.example.ai.ReverseDiagnosisResult
 import com.example.domain.KnowledgeTaxonomy
 import com.example.domain.MasteryState
@@ -135,6 +136,34 @@ class TutorRepository(
                 .snapshots()
                 .map { snapshot ->
                     snapshot.toObjects(FormulaNoteDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    val toLog = fsErr ?: (error as? Exception)
+                    if (toLog != null && auth.currentUser?.uid == userId) {
+                        handleFirestoreError(toLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    fun observeGuidedSessions(userId: String): Flow<List<GuidedSessionDoc>> = flow {
+        if (userId.isBlank()) {
+            emit(emptyList())
+            return@flow
+        }
+        val path = "users/$userId/guided_sessions"
+        emitAll(
+            userDocRef(userId)
+                .collection("guided_sessions")
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(GuidedSessionDoc::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 }
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }
@@ -505,13 +534,149 @@ class TutorRepository(
         }
     }
 
+    suspend fun saveGuidedSession(
+        subject: String,
+        language: AppLanguage,
+        originalQuestion: String,
+        attachmentsCount: Int,
+        attachmentsSummary: String,
+        analysis: GuidedAnalysisResult,
+    ): Result<String> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/guided_sessions"
+        return try {
+            val uid = requireUserId()
+            val ref = userDocRef(uid).collection("guided_sessions").document()
+            path = ref.path
+            val status = if (analysis.needsClarification) "needs_clarification" else "active"
+            val safeDetected = analysis.detectedSubject.trim().ifBlank { subject }.take(64)
+            val safeConcept = analysis.relevantConcept.trim().ifBlank {
+                KnowledgeTaxonomy.findNode(analysis.skillNodeId).title(language)
+            }.take(200)
+
+            val payload = mapOf(
+                "userId" to uid,
+                "subject" to subject.trim().ifBlank { "Auto-detect" }.take(64),
+                "language" to language.code,
+                "originalQuestion" to originalQuestion.trim().take(4000),
+                "attachmentsCount" to attachmentsCount.coerceIn(0, 10).toLong(),
+                "attachmentsSummary" to attachmentsSummary.trim().take(500),
+                "needsClarification" to analysis.needsClarification,
+                "clarificationRequest" to analysis.clarificationRequest.trim().take(1000),
+                "detectedSubject" to safeDetected,
+                "relevantConcept" to safeConcept,
+                "skillNodeId" to analysis.skillNodeId.take(64),
+                "understandExplanation" to analysis.understandExplanation.trim().take(2500),
+                "givenInfo" to analysis.givenInfo.trim().take(1500),
+                "whatIsAsked" to analysis.whatIsAsked.trim().take(1500),
+                "approachName" to analysis.approachName.trim().take(200),
+                "approachWhy" to analysis.approachWhy.trim().take(2000),
+                "foundationalPrerequisites" to analysis.foundationalPrerequisites.trim().take(1000),
+                "firstStepPrompt" to analysis.firstStepPrompt.trim().take(1500),
+                "firstStepReason" to analysis.firstStepReason.trim().take(1500),
+                "nextStudentPrompt" to analysis.nextStudentPrompt.trim().take(1200),
+                "suggestedChoices" to analysis.suggestedChoices.take(6).map { it.take(150) },
+                "currentStepIndex" to 1L,
+                "completedStepsLog" to emptyList<String>(),
+                "latestCoachingFeedback" to "",
+                "understandingEvaluationPrompt" to analysis.understandingEvaluationPrompt.trim().take(1200),
+                "finalUnderstandingPassed" to false,
+                "guidedStatus" to status,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+            ref.set(payload).await()
+            awardProfileProgress(uid = uid, pointsDelta = 10L, repairedDelta = 0L)
+            Result.success(ref.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun advanceGuidedStep(
+        sessionId: String,
+        nextStepIndex: Long,
+        completedStepsLog: List<String>,
+        nextStudentPrompt: String,
+        suggestedChoices: List<String>,
+        coachingFeedback: String,
+    ): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/guided_sessions/$sessionId"
+        return try {
+            val uid = requireUserId()
+            require(sessionId.isNotBlank())
+            val ref = userDocRef(uid).collection("guided_sessions").document(sessionId)
+            path = ref.path
+            ref.update(
+                mapOf(
+                    "currentStepIndex" to nextStepIndex.coerceIn(1L, 20L),
+                    "completedStepsLog" to completedStepsLog.takeLast(20).map { it.take(400) },
+                    "nextStudentPrompt" to nextStudentPrompt.trim().take(1200),
+                    "suggestedChoices" to suggestedChoices.take(6).map { it.take(150) },
+                    "latestCoachingFeedback" to coachingFeedback.trim().take(2000),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            awardProfileProgress(uid = uid, pointsDelta = 10L, repairedDelta = 0L)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun completeGuidedSession(
+        sessionId: String,
+        skillNodeId: String,
+        finalStepIndex: Long,
+        completedStepsLog: List<String>,
+        coachingFeedback: String,
+        evidenceSummary: String,
+    ): Result<Unit> {
+        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/guided_sessions/$sessionId"
+        return try {
+            val uid = requireUserId()
+            require(sessionId.isNotBlank())
+            val ref = userDocRef(uid).collection("guided_sessions").document(sessionId)
+            path = ref.path
+            ref.update(
+                mapOf(
+                    "finalUnderstandingPassed" to true,
+                    "guidedStatus" to "completed",
+                    "latestCoachingFeedback" to coachingFeedback.trim().take(2000),
+                    "completedStepsLog" to completedStepsLog.takeLast(20).map { it.take(400) },
+                    "currentStepIndex" to finalStepIndex.coerceIn(1L, 20L),
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                )
+            ).await()
+            upsertSkillEvidence(
+                uid = uid,
+                skillId = skillNodeId,
+                isGapObserved = false,
+                isRepairSuccess = true,
+                evidenceSummary = evidenceSummary.take(600),
+            )
+            awardProfileProgress(uid = uid, pointsDelta = 40L, repairedDelta = 1L)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun resetAllLearningData(): Result<Unit> {
         var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
         return try {
             val uid = requireUserId()
             val userRef = userDocRef(uid)
             path = userRef.path
-            listOf("diagnostic_sessions", "skill_mastery", "formula_notes").forEach { sub ->
+            listOf("diagnostic_sessions", "guided_sessions", "skill_mastery", "formula_notes").forEach { sub ->
                 val docs = userRef.collection(sub).get().await()
                 docs.documents.forEach { it.reference.delete().await() }
             }

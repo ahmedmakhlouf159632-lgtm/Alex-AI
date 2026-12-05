@@ -1,10 +1,10 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,10 +25,12 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -47,11 +49,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.DiagnosticSessionDoc
+import com.example.data.GuidedSessionDoc
 import com.example.data.SkillMasteryDoc
 import com.example.data.UserProfileDoc
 import com.example.domain.KnowledgeTaxonomy
@@ -65,15 +68,22 @@ fun DashboardScreen(
     strings: AppStrings,
     profileState: DataUiState<UserProfileDoc?>,
     sessionsState: DataUiState<List<DiagnosticSessionDoc>>,
+    guidedSessionsState: DataUiState<List<GuidedSessionDoc>>,
     skillsState: DataUiState<List<SkillMasteryDoc>>,
+    hasProAccess: Boolean,
+    onStartGuidedSolver: () -> Unit,
+    onTryGuidedSample: () -> Unit,
     onStartNewDiagnosis: () -> Unit,
     onTrySampleProblem: () -> Unit,
+    onOpenGuidedSession: (String) -> Unit,
     onOpenSession: (String) -> Unit,
     onOpenGapMap: () -> Unit,
+    onOpenSubscriptions: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val profile = (profileState as? DataUiState.Success)?.data
     val sessions = (sessionsState as? DataUiState.Success)?.data.orEmpty()
+    val guidedSessions = (guidedSessionsState as? DataUiState.Success)?.data.orEmpty()
     val skills = (skillsState as? DataUiState.Success)?.data.orEmpty()
 
     val masteredOrRepaired = skills.filter {
@@ -93,7 +103,7 @@ fun DashboardScreen(
     ) {
         LazyColumn(
             modifier = Modifier
-                .widthIn(max = 720.dp)
+                .widthIn(max = 760.dp)
                 .fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -143,59 +153,105 @@ fun DashboardScreen(
                 }
             }
 
-            // Primary Diagnostic Call to Action
+            // Two Distinct Learning Modes Header + Cards (Mode A: Guided Solver, Mode B: Reverse-Gap)
             item {
-                Card(
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary),
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(
-                            text = strings.startNewDiagnosis,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onPrimary,
-                        )
-                        Text(
-                            text = strings.workspaceSubtitle,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f),
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Button(
-                                onClick = onStartNewDiagnosis,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.secondary,
-                                    contentColor = MaterialTheme.colorScheme.onSecondary,
-                                ),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("dashboard_start_diagnosis_button"),
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = strings.chooseModeTitle,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        val wide = maxWidth >= 620.dp
+                        if (wide) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(strings.navDiagnose)
+                                GuidedModeCard(
+                                    strings = strings,
+                                    onStart = onStartGuidedSolver,
+                                    onSample = onTryGuidedSample,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                ReverseDiagnosticModeCard(
+                                    strings = strings,
+                                    onStart = onStartNewDiagnosis,
+                                    onSample = onTrySampleProblem,
+                                    modifier = Modifier.weight(1f),
+                                )
                             }
-                            OutlinedButton(
-                                onClick = onTrySampleProblem,
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                                ),
-                                modifier = Modifier
-                                    .height(48.dp)
-                                    .testTag("dashboard_try_sample_button"),
+                        } else {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Text(if (strings.language.code == "ar") "مثال تجريبي" else "Sample Case")
+                                GuidedModeCard(
+                                    strings = strings,
+                                    onStart = onStartGuidedSolver,
+                                    onSample = onTryGuidedSample,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                ReverseDiagnosticModeCard(
+                                    strings = strings,
+                                    onStart = onStartNewDiagnosis,
+                                    onSample = onTrySampleProblem,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
                             }
                         }
+                    }
+                }
+            }
+
+            // Reverse-Gap Pro & Subscription Card
+            item {
+                Card(
+                    shape = MaterialTheme.shapes.medium,
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (hasProAccess) {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                        },
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenSubscriptions)
+                        .testTag("dashboard_pro_banner"),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WorkspacePremium,
+                            contentDescription = strings.proNavBadge,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(26.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = strings.proScreenTitle,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = if (hasProAccess) strings.activePlanBadge else strings.proHeroHeadline,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                            contentDescription = strings.proNavBadge,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
                     }
                 }
             }
@@ -204,6 +260,11 @@ fun DashboardScreen(
             if (sessionsState is DataUiState.Error) {
                 item {
                     ErrorBanner(title = strings.genericErrorTitle, message = sessionsState.message)
+                }
+            }
+            if (guidedSessionsState is DataUiState.Error) {
+                item {
+                    ErrorBanner(title = strings.genericErrorTitle, message = guidedSessionsState.message)
                 }
             }
 
@@ -282,6 +343,23 @@ fun DashboardScreen(
                 }
             }
 
+            if (guidedSessions.isNotEmpty()) {
+                item {
+                    Text(
+                        text = strings.guidedRecentTitle,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+                items(guidedSessions.take(4), key = { "guided_${it.id}" }) { gSession ->
+                    GuidedSessionHistoryCard(
+                        session = gSession,
+                        strings = strings,
+                        onClick = { onOpenGuidedSession(gSession.id) },
+                    )
+                }
+            }
+
             item {
                 Text(
                     text = strings.recentSessionsTitle,
@@ -314,8 +392,8 @@ fun DashboardScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.img_empty_diagnostic),
+                            AsyncImage(
+                                model = R.drawable.img_empty_diagnostic,
                                 contentDescription = strings.noSessionsYetTitle,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -514,3 +592,220 @@ private fun SessionHistoryCard(
         }
     }
 }
+
+@Composable
+private fun GuidedModeCard(
+    strings: AppStrings,
+    onStart: () -> Unit,
+    onSample: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondary),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Explore,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondary,
+                    modifier = Modifier.size(22.dp),
+                )
+                Text(
+                    text = strings.modeATitle,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSecondary,
+                )
+            }
+            Text(
+                text = strings.modeASubtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSecondary.copy(alpha = 0.9f),
+            )
+            Button(
+                onClick = onStart,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("dashboard_start_guided_button"),
+            ) {
+                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = strings.modeAButton,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            OutlinedButton(
+                onClick = onSample,
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = MaterialTheme.colorScheme.onSecondary,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .testTag("dashboard_guided_sample_button"),
+            ) {
+                Text(strings.guidedSampleButton, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReverseDiagnosticModeCard(
+    strings: AppStrings,
+    onStart: () -> Unit,
+    onSample: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        modifier = modifier,
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Psychology,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(22.dp),
+                )
+                Text(
+                    text = strings.modeBTitle,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                )
+            }
+            Text(
+                text = strings.modeBSubtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.88f),
+            )
+            Button(
+                onClick = onStart,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.secondary,
+                    contentColor = MaterialTheme.colorScheme.onSecondary,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("dashboard_start_diagnosis_button"),
+            ) {
+                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(strings.modeBButton, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            OutlinedButton(
+                onClick = onSample,
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .testTag("dashboard_try_sample_button"),
+            ) {
+                Text(
+                    text = if (strings.language.code == "ar") "مثال تشخيصي تجريبي" else "Sample Case",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GuidedSessionHistoryCard(
+    session: GuidedSessionDoc,
+    strings: AppStrings,
+    onClick: () -> Unit,
+) {
+    val isDone = session.guidedStatus == "completed" && session.finalUnderstandingPassed
+    Card(
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .testTag("guided_session_card_${session.id}"),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                ) {
+                    Text(
+                        text = session.detectedSubject.ifBlank { session.subject },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (isDone) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.tertiaryContainer
+                    },
+                ) {
+                    Text(
+                        text = if (isDone) strings.guidedStatusCompleted else strings.guidedStatusActive,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+            }
+            Text(
+                text = session.approachName.ifBlank { session.relevantConcept },
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = session.originalQuestion.ifBlank { session.understandExplanation },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+

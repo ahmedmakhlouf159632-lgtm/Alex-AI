@@ -1,6 +1,5 @@
 package com.example.ui
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -25,6 +24,7 @@ import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,6 +40,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -53,10 +54,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import coil.compose.AsyncImage
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -74,6 +75,7 @@ import com.example.ai.FirebaseAiDiagnosticEngine
 import com.example.auth.attemptAutoSignIn
 import com.example.auth.authStateFlow
 import com.example.auth.performSignOut
+import com.example.billing.BillingManager
 import com.example.data.TutorRepository
 import com.example.i18n.AppLanguage
 import com.example.i18n.AppStrings
@@ -83,9 +85,12 @@ import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.DiagnosisResultScreen
 import com.example.ui.screens.DiagnosticWorkspaceScreen
 import com.example.ui.screens.FormulaNotebookScreen
+import com.example.ui.screens.GuidedSolverSessionScreen
+import com.example.ui.screens.GuidedSolverWorkspaceScreen
 import com.example.ui.screens.KnowledgeGapMapScreen
 import com.example.ui.screens.LearningDnaScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.SubscriptionScreen
 import com.example.ui.screens.WelcomeAuthScreen
 import com.example.ui.theme.ReverseGapTheme
 import com.google.firebase.Firebase
@@ -100,6 +105,9 @@ const val ROUTE_GAP_MAP = "gap_map"
 const val ROUTE_NOTEBOOK = "notebook"
 const val ROUTE_DNA = "learning_dna"
 const val ROUTE_RESULT = "diagnosis_result/{sessionId}"
+const val ROUTE_GUIDED_WORKSPACE = "guided_workspace"
+const val ROUTE_GUIDED_SESSION = "guided_session/{sessionId}"
+const val ROUTE_SUBSCRIPTION = "subscription"
 const val ROUTE_SETTINGS = "settings"
 
 private data class TopLevelTab(
@@ -119,11 +127,14 @@ fun ReverseGapAppRoot() {
     val dailyGoal by languageStore.dailyGoalFlow.collectAsStateWithLifecycle(initialValue = 10)
     val strings = remember(language) { stringsFor(language) }
 
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManagerLazy = remember(context) {
+        lazy(LazyThreadSafetyMode.NONE) { CredentialManager.create(context) }
+    }
     LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(400L)
         attemptAutoSignIn(
             context = context,
-            credentialManager = credentialManager,
+            credentialManager = credentialManagerLazy.value,
             onAuthSuccess = {},
             onUnauthenticated = {},
             scope = scope,
@@ -162,7 +173,7 @@ fun ReverseGapAppRoot() {
                         },
                         onSignOut = {
                             performSignOut(
-                                credentialManager = credentialManager,
+                                credentialManager = credentialManagerLazy.value,
                                 scope = scope,
                             )
                         },
@@ -184,6 +195,7 @@ private fun AuthenticatedAppShell(
     onDailyGoalChange: (Int) -> Unit,
     onSignOut: () -> Unit,
 ) {
+    val context = LocalContext.current
     val uid = user.uid
     val tutorViewModel: TutorViewModel = viewModel(
         key = uid,
@@ -207,13 +219,27 @@ private fun AuthenticatedAppShell(
         },
     )
 
+    val billingManager = remember(context) { BillingManager(context.applicationContext) }
+    LaunchedEffect(billingManager) {
+        kotlinx.coroutines.delay(500L)
+        billingManager.startConnectionIfNeeded()
+    }
+    DisposableEffect(billingManager) {
+        onDispose { billingManager.endConnection() }
+    }
+    val billingState by billingManager.state.collectAsStateWithLifecycle()
+
     val profileState by tutorViewModel.profileState.collectAsStateWithLifecycle()
     val sessionsState by tutorViewModel.sessionsState.collectAsStateWithLifecycle()
+    val guidedSessionsState by tutorViewModel.guidedSessionsState.collectAsStateWithLifecycle()
     val skillsState by tutorViewModel.skillsState.collectAsStateWithLifecycle()
     val notesState by tutorViewModel.notesState.collectAsStateWithLifecycle()
     val draft by tutorViewModel.draft.collectAsStateWithLifecycle()
     val diagnosticState by tutorViewModel.diagnosticState.collectAsStateWithLifecycle()
     val sessionInteraction by tutorViewModel.sessionUi.collectAsStateWithLifecycle()
+    val guidedDraft by tutorViewModel.guidedDraft.collectAsStateWithLifecycle()
+    val guidedFlowState by tutorViewModel.guidedFlowState.collectAsStateWithLifecycle()
+    val guidedUi by tutorViewModel.guidedUi.collectAsStateWithLifecycle()
 
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -253,8 +279,8 @@ private fun AuthenticatedAppShell(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Image(
-                                    painter = painterResource(id = R.drawable.ic_launcher_art),
+                                AsyncImage(
+                                    model = R.drawable.ic_launcher_art,
                                     contentDescription = strings.appName,
                                     modifier = Modifier
                                         .size(32.dp)
@@ -268,6 +294,16 @@ private fun AuthenticatedAppShell(
                             }
                         },
                         actions = {
+                            IconButton(
+                                onClick = { navController.navigate(ROUTE_SUBSCRIPTION) },
+                                modifier = Modifier.testTag("topbar_pro_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.WorkspacePremium,
+                                    contentDescription = strings.proNavBadge,
+                                    tint = MaterialTheme.colorScheme.tertiary,
+                                )
+                            }
                             TextButton(
                                 onClick = {
                                     val next = if (language == AppLanguage.ENGLISH) AppLanguage.ARABIC else AppLanguage.ENGLISH
@@ -350,17 +386,86 @@ private fun AuthenticatedAppShell(
                             strings = strings,
                             profileState = profileState,
                             sessionsState = sessionsState,
+                            guidedSessionsState = guidedSessionsState,
                             skillsState = skillsState,
+                            hasProAccess = billingState.hasActivePro,
+                            onStartGuidedSolver = { navController.navigate(ROUTE_GUIDED_WORKSPACE) },
+                            onTryGuidedSample = {
+                                tutorViewModel.loadGuidedSampleQuestion(language)
+                                navController.navigate(ROUTE_GUIDED_WORKSPACE)
+                            },
                             onStartNewDiagnosis = { navigateToTab(ROUTE_DIAGNOSE) },
                             onTrySampleProblem = {
                                 tutorViewModel.loadSampleProblem(language)
                                 navigateToTab(ROUTE_DIAGNOSE)
+                            },
+                            onOpenGuidedSession = { sessionId ->
+                                tutorViewModel.openGuidedSession(sessionId)
+                                navController.navigate("guided_session/$sessionId")
                             },
                             onOpenSession = { sessionId ->
                                 tutorViewModel.openSession(sessionId)
                                 navController.navigate("diagnosis_result/$sessionId")
                             },
                             onOpenGapMap = { navigateToTab(ROUTE_GAP_MAP) },
+                            onOpenSubscriptions = { navController.navigate(ROUTE_SUBSCRIPTION) },
+                        )
+                    }
+
+                    composable(ROUTE_GUIDED_WORKSPACE) {
+                        GuidedSolverWorkspaceScreen(
+                            strings = strings,
+                            draft = guidedDraft,
+                            flowState = guidedFlowState,
+                            onBack = { navController.popBackStack() },
+                            onSelectSubject = tutorViewModel::selectGuidedSubject,
+                            onQuestionChange = tutorViewModel::updateGuidedQuestion,
+                            onInsertMathSymbol = tutorViewModel::insertGuidedMathSymbol,
+                            onAppendVoiceTranscript = tutorViewModel::appendGuidedVoiceTranscript,
+                            onAttachmentsProcessing = tutorViewModel::setGuidedAttachmentsProcessing,
+                            onAddAttachments = tutorViewModel::addGuidedAttachments,
+                            onRotateAttachment = tutorViewModel::rotateGuidedAttachment,
+                            onRemoveAttachment = tutorViewModel::removeGuidedAttachment,
+                            onLoadSample = { tutorViewModel.loadGuidedSampleQuestion(language) },
+                            onRunGuidedAnalysis = {
+                                tutorViewModel.runGuidedAnalysis(language) { sessionId ->
+                                    navController.navigate("guided_session/$sessionId")
+                                }
+                            },
+                            onDismissError = tutorViewModel::dismissGuidedError,
+                        )
+                    }
+
+                    composable(
+                        route = ROUTE_GUIDED_SESSION,
+                        arguments = listOf(navArgument("sessionId") { type = NavType.StringType }),
+                    ) { backEntry ->
+                        val sessionId = backEntry.arguments?.getString("sessionId").orEmpty()
+                        val guidedList = (guidedSessionsState as? DataUiState.Success)?.data.orEmpty()
+                        val activeGuided = guidedList.firstOrNull { it.id == sessionId }
+
+                        GuidedSolverSessionScreen(
+                            strings = strings,
+                            session = activeGuided,
+                            interaction = guidedUi,
+                            onBack = { navController.popBackStack() },
+                            onStepInputChange = tutorViewModel::updateGuidedStepInput,
+                            onSubmitStep = { s, chosen -> tutorViewModel.submitGuidedStep(s, language, chosen) },
+                            onReflectionChange = tutorViewModel::updateGuidedReflection,
+                            onVerifyUnderstanding = { s -> tutorViewModel.submitGuidedUnderstanding(s, language) },
+                            onSaveToNotebook = tutorViewModel::saveGuidedRuleToNotebook,
+                        )
+                    }
+
+                    composable(ROUTE_SUBSCRIPTION) {
+                        SubscriptionScreen(
+                            strings = strings,
+                            billingState = billingState,
+                            onBack = { navController.popBackStack() },
+                            onPurchaseProduct = { activity, productId ->
+                                billingManager.launchSubscriptionPurchase(activity, productId)
+                            },
+                            onRestorePurchases = { billingManager.refreshPurchases() },
                         )
                     }
 
@@ -449,6 +554,8 @@ private fun AuthenticatedAppShell(
                             currentLanguage = language,
                             dailyGoalMinutes = dailyGoal,
                             userEmail = user.email,
+                            hasProAccess = billingState.hasActivePro,
+                            onOpenSubscriptions = { navController.navigate(ROUTE_SUBSCRIPTION) },
                             onBack = { navController.popBackStack() },
                             onLanguageChange = { next ->
                                 onLanguageChange(next)

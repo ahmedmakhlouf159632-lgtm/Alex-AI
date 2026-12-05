@@ -90,6 +90,40 @@ function validNote(uid, ts) {
   };
 }
 
+function validGuidedSession(uid, ts) {
+  return {
+    userId: uid,
+    subject: "Algebra",
+    language: "en",
+    originalQuestion: "Solve 2(x - 3) = 10",
+    attachmentsCount: 0,
+    attachmentsSummary: "",
+    needsClarification: false,
+    clarificationRequest: "",
+    detectedSubject: "Algebra",
+    relevantConcept: "Linear Equation Balancing",
+    skillNodeId: "linear_equation_balancing",
+    understandExplanation: "We want the value of x that makes both sides equal.",
+    givenInfo: "2(x - 3) = 10",
+    whatIsAsked: "Find x",
+    approachName: "Isolate the grouped factor first",
+    approachWhy: "Dividing both sides by 2 simplifies the equation immediately.",
+    foundationalPrerequisites: "Inverse operations on equations",
+    firstStepPrompt: "Divide both sides of 2(x - 3) = 10 by 2.",
+    firstStepReason: "Undoing the outer multiplication removes the parentheses cleanly.",
+    nextStudentPrompt: "What equation do you get after dividing both sides by 2?",
+    suggestedChoices: ["x - 3 = 5", "x - 3 = 20", "2x - 3 = 10"],
+    currentStepIndex: 1,
+    completedStepsLog: [],
+    latestCoachingFeedback: "",
+    understandingEvaluationPrompt: "Explain why dividing both sides by 2 kept the equation balanced.",
+    finalUnderstandingPassed: false,
+    guidedStatus: "active",
+    createdAt: ts,
+    updatedAt: ts,
+  };
+}
+
 before(async () => {
   const rules = fs.readFileSync("./firestore.rules", "utf8");
   testEnv = await initializeTestEnvironment({
@@ -239,4 +273,52 @@ test("Owner can manage skill_mastery and formula_notes with strict schema enforc
     })
   );
   await assertSucceeds(noteRef.delete());
+});
+
+test("Owner can create, step through, and complete guided_sessions; blocks cross-user, ghost keys, and post-completion edits", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const ts = new Date(Date.now() - 8000);
+  const guidedRef = aliceDb.collection("users").doc(ALICE_UID).collection("guided_sessions").doc("guide_1");
+
+  await assertSucceeds(guidedRef.set(validGuidedSession(ALICE_UID, ts)));
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("guided_sessions").orderBy("createdAt", "desc").get()
+  );
+
+  // Reject cross-user access
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("guided_sessions").get());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("guided_sessions").doc("guide_1").get());
+
+  // Advance step in Step 3
+  await assertSucceeds(
+    guidedRef.update({
+      currentStepIndex: 2,
+      completedStepsLog: ["Step 1: x - 3 = 5"],
+      nextStudentPrompt: "Now how do you isolate x from x - 3 = 5?",
+      suggestedChoices: ["Add 3 to both sides", "Subtract 3 from both sides"],
+      latestCoachingFeedback: "Nice job dividing both sides by 2!",
+      updatedAt: new Date(Date.now() - 4000),
+    })
+  );
+
+  // Complete Step 4 (terminal lock)
+  await assertSucceeds(
+    guidedRef.update({
+      finalUnderstandingPassed: true,
+      guidedStatus: "completed",
+      latestCoachingFeedback: "Great explanation of inverse balance!",
+      completedStepsLog: ["Step 1: x - 3 = 5", "Step 2: x = 8"],
+      currentStepIndex: 3,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Subsequent mutation rejected by terminal state lock
+  await assertFails(
+    guidedRef.update({
+      currentStepIndex: 4,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
 });

@@ -85,3 +85,38 @@ data class FormulaNoteDoc(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 )
+
+@Keep
+@IgnoreExtraProperties
+data class GuidedSessionDoc(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val subject: String = "Auto-detect",
+    val language: String = "en",
+    val originalQuestion: String = "",
+    val attachmentsCount: Long = 0L,
+    val attachmentsSummary: String = "",
+    val needsClarification: Boolean = false,
+    val clarificationRequest: String = "",
+    val detectedSubject: String = "Mathematics",
+    val relevantConcept: String = "",
+    val skillNodeId: String = "general_reasoning",
+    val understandExplanation: String = "",
+    val givenInfo: String = "",
+    val whatIsAsked: String = "",
+    val approachName: String = "",
+    val approachWhy: String = "",
+    val foundationalPrerequisites: String = "",
+    val firstStepPrompt: String = "",
+    val firstStepReason: String = "",
+    val nextStudentPrompt: String = "",
+    val suggestedChoices: List<String> = emptyList(),
+    val currentStepIndex: Long = 1L,
+    val completedStepsLog: List<String> = emptyList(),
+    val latestCoachingFeedback: String = "",
+    val understandingEvaluationPrompt: String = "",
+    val finalUnderstandingPassed: Boolean = false,
+    val guidedStatus: String = "active",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+)
