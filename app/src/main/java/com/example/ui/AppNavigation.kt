@@ -82,6 +82,9 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.R
 import com.example.ai.FirebaseAiDiagnosticEngine
+import com.example.auth.AuthFlowContainer
+import com.example.auth.AuthRepository
+import com.example.auth.AuthViewModel
 import com.example.auth.attemptAutoSignIn
 import com.example.auth.authStateFlow
 import com.example.auth.performSignOut
@@ -151,22 +154,34 @@ fun ReverseGapAppRoot() {
         )
     }
 
-    val currentUser by Firebase.auth.authStateFlow()
-        .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+    val authViewModel: AuthViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) { "APPLICATION_KEY missing" }
+                AuthViewModel(AuthRepository(app))
+            }
+        }
+    )
+
+    val currentUser by authViewModel.currentUser.collectAsStateWithLifecycle()
+    val isVerifiedOrGoogle = authViewModel.isUserVerifiedOrGoogle()
 
     val layoutDir = if (language == AppLanguage.ARABIC) LayoutDirection.Rtl else LayoutDirection.Ltr
 
     CompositionLocalProvider(LocalLayoutDirection provides layoutDir) {
         ReverseGapTheme(isArabic = language == AppLanguage.ARABIC) {
             val user = currentUser
-            if (user == null) {
-                WelcomeAuthScreen(
+            if (user == null || !isVerifiedOrGoogle) {
+                AuthFlowContainer(
+                    authViewModel = authViewModel,
                     strings = strings,
                     onToggleLanguage = {
                         val next = if (language == AppLanguage.ENGLISH) AppLanguage.ARABIC else AppLanguage.ENGLISH
                         scope.launch { languageStore.setLanguage(next) }
                     },
-                    onAuthSuccess = {},
+                    onAuthSuccess = {
+                        authViewModel.checkVerificationStatus()
+                    },
                 )
             } else {
                 key(user.uid) {
@@ -182,6 +197,7 @@ fun ReverseGapAppRoot() {
                             scope.launch { languageStore.setDailyGoal(mins) }
                         },
                         onSignOut = {
+                            authViewModel.signOut()
                             performSignOut(
                                 credentialManager = credentialManagerLazy.value,
                                 scope = scope,

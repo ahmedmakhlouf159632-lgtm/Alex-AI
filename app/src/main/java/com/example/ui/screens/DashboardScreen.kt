@@ -64,6 +64,7 @@ import com.example.domain.KnowledgeTaxonomy
 import com.example.domain.MasteryState
 import com.example.i18n.AppStrings
 import com.example.ui.DataUiState
+import com.example.ui.components.DailyStreakWidget
 import com.example.ui.components.ErrorBanner
 import com.example.ui.theme.AlexIndigo
 import com.example.ui.theme.AlexIndigoDeep
@@ -164,6 +165,17 @@ fun DashboardScreen(
                         modifier = Modifier.weight(1f),
                     )
                 }
+            }
+
+            // Daily Streak & Goal Widget
+            item {
+                DailyStreakWidget(
+                    profile = profile,
+                    diagnosticSessions = sessions,
+                    guidedSessions = guidedSessions,
+                    strings = strings,
+                    onStartActivity = onStartGuidedSolver,
+                )
             }
 
             // Two Distinct Learning Modes Header + Cards (Mode A: Guided Solver, Mode B: Reverse-Gap)
