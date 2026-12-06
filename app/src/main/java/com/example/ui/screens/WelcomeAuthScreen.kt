@@ -60,13 +60,15 @@ import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import coil.compose.AsyncImage
 import com.example.R
-import com.example.auth.onGoogleSignInClicked
+import com.example.auth.AuthRepository
+import com.example.auth.requestGoogleIdToken
 import com.example.i18n.AppStrings
 import com.example.ui.components.ErrorBanner
 import com.example.ui.components.LtrMathBlock
 import com.example.ui.theme.AlexIndigo
 import com.example.ui.theme.AlexIndigoDeep
 import com.example.ui.theme.AlexTealDeep
+import kotlinx.coroutines.launch
 
 @Composable
 fun WelcomeAuthScreen(
@@ -79,6 +81,7 @@ fun WelcomeAuthScreen(
     val credentialManagerLazy = remember(context) {
         lazy(LazyThreadSafetyMode.NONE) { CredentialManager.create(context) }
     }
+    val authRepository = remember(context) { AuthRepository(context) }
 
     var isLoading by remember { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
@@ -187,19 +190,25 @@ fun WelcomeAuthScreen(
                                 onClick = {
                                     isLoading = true
                                     authError = null
-                                    onGoogleSignInClicked(
+                                    requestGoogleIdToken(
                                         context = context,
                                         credentialManager = credentialManagerLazy.value,
-                                        onAuthSuccess = {
-                                            isLoading = false
-                                            onAuthSuccess()
+                                        scope = scope,
+                                        onTokenReceived = { idToken ->
+                                            scope.launch {
+                                                val result = authRepository.signInWithGoogleIdToken(idToken)
+                                                isLoading = false
+                                                result.fold(
+                                                    onSuccess = { onAuthSuccess() },
+                                                    onFailure = { e -> authError = e.localizedMessage ?: "Google Sign-In failed." },
+                                                )
+                                            }
                                         },
+                                        onAuthCancelled = { isLoading = false },
                                         onAuthError = { msg ->
                                             isLoading = false
                                             authError = msg
                                         },
-                                        scope = scope,
-                                        onAuthCancelled = { isLoading = false },
                                     )
                                 },
                                 enabled = !isLoading,

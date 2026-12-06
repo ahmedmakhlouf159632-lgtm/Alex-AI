@@ -171,9 +171,19 @@ fun GuidedSolverWorkspaceScreen(
         contract = ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (granted) {
-            val uri = ImageProcessor.createTempCaptureUri(context)
-            pendingCameraUri = uri
-            cameraLauncher.launch(uri)
+            ImageProcessor.createTempCaptureUriSafe(context).fold(
+                onSuccess = { uri ->
+                    pendingCameraUri = uri
+                    try {
+                        cameraLauncher.launch(uri)
+                    } catch (e: Exception) {
+                        localWarning = e.localizedMessage ?: strings.cameraPermissionDenied
+                    }
+                },
+                onFailure = { e ->
+                    localWarning = e.localizedMessage ?: strings.cameraPermissionDenied
+                },
+            )
         } else {
             localWarning = strings.cameraPermissionDenied
         }
@@ -253,6 +263,8 @@ fun GuidedSolverWorkspaceScreen(
                     speechLauncher.launch(intent)
                 } catch (_: ActivityNotFoundException) {
                     localWarning = strings.voiceNotAvailable
+                } catch (e: Exception) {
+                    localWarning = e.localizedMessage ?: strings.voiceNotAvailable
                 }
             },
             onCameraCaptureClick = {
@@ -261,20 +273,46 @@ fun GuidedSolverWorkspaceScreen(
                     Manifest.permission.CAMERA,
                 ) == PackageManager.PERMISSION_GRANTED
                 if (granted) {
-                    val uri = ImageProcessor.createTempCaptureUri(context)
-                    pendingCameraUri = uri
-                    cameraLauncher.launch(uri)
+                    ImageProcessor.createTempCaptureUriSafe(context).fold(
+                        onSuccess = { uri ->
+                            pendingCameraUri = uri
+                            try {
+                                cameraLauncher.launch(uri)
+                            } catch (e: Exception) {
+                                localWarning = e.localizedMessage ?: strings.cameraPermissionDenied
+                            }
+                        },
+                        onFailure = { e ->
+                            localWarning = e.localizedMessage ?: strings.cameraPermissionDenied
+                        },
+                    )
                 } else {
-                    cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                    try {
+                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                    } catch (e: Exception) {
+                        localWarning = e.localizedMessage ?: strings.cameraPermissionDenied
+                    }
                 }
             },
             onPickPhotosClick = {
-                multiPhotoPickerLauncher.launch(
-                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                )
+                try {
+                    multiPhotoPickerLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                    )
+                } catch (_: ActivityNotFoundException) {
+                    localWarning = "Photo picker is unavailable on this device."
+                } catch (e: Exception) {
+                    localWarning = e.localizedMessage ?: "Photo picker is unavailable on this device."
+                }
             },
             onPickPdfClick = {
-                pdfPickerLauncher.launch(arrayOf("application/pdf"))
+                try {
+                    pdfPickerLauncher.launch(arrayOf("application/pdf"))
+                } catch (_: ActivityNotFoundException) {
+                    localWarning = "Document picker is unavailable on this device."
+                } catch (e: Exception) {
+                    localWarning = e.localizedMessage ?: "Document picker is unavailable on this device."
+                }
             },
             onRotateAttachment = onRotateAttachment,
             onRemoveAttachment = onRemoveAttachment,

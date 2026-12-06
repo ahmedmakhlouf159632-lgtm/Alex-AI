@@ -40,6 +40,10 @@ object ImageProcessor {
         )
     }
 
+    fun createTempCaptureUriSafe(context: Context): Result<Uri> = runCatching {
+        createTempCaptureUri(context)
+    }
+
     suspend fun loadAndCompress(
         context: Context,
         uri: Uri,
@@ -47,15 +51,17 @@ object ImageProcessor {
         sourceLabel: String = "Photo",
     ): Result<ProcessedSolutionImage> = withContext(Dispatchers.IO) {
         try {
-            val exifRotation = context.contentResolver.openInputStream(uri)?.use { stream ->
-                val exif = ExifInterface(stream)
-                when (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
-                    ExifInterface.ORIENTATION_ROTATE_90 -> 90
-                    ExifInterface.ORIENTATION_ROTATE_180 -> 180
-                    ExifInterface.ORIENTATION_ROTATE_270 -> 270
-                    else -> 0
-                }
-            } ?: 0
+            val exifRotation = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    val exif = ExifInterface(stream)
+                    when (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+                        ExifInterface.ORIENTATION_ROTATE_90 -> 90
+                        ExifInterface.ORIENTATION_ROTATE_180 -> 180
+                        ExifInterface.ORIENTATION_ROTATE_270 -> 270
+                        else -> 0
+                    }
+                } ?: 0
+            }.getOrDefault(0)
 
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.contentResolver.openInputStream(uri)?.use { stream ->
@@ -80,7 +86,7 @@ object ImageProcessor {
             val rotated = if (totalRotation != 0) {
                 val matrix = Matrix().apply { postRotate(totalRotation.toFloat()) }
                 val r = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
-                if (r != decoded) decoded.recycle()
+                if (r != decoded && !decoded.isRecycled) decoded.recycle()
                 r
             } else {
                 decoded
@@ -92,7 +98,7 @@ object ImageProcessor {
                 val newW = (rotated.width * ratio).toInt().coerceAtLeast(1)
                 val newH = (rotated.height * ratio).toInt().coerceAtLeast(1)
                 val s = Bitmap.createScaledBitmap(rotated, newW, newH, true)
-                if (s != rotated) rotated.recycle()
+                if (s != rotated && !rotated.isRecycled) rotated.recycle()
                 s
             } else {
                 rotated
@@ -102,7 +108,7 @@ object ImageProcessor {
             scaled.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
             val bytes = out.toByteArray()
             val cleanBitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: scaled
-            if (cleanBitmap != scaled) scaled.recycle()
+            if (cleanBitmap != scaled && !scaled.isRecycled) scaled.recycle()
 
             Result.success(
                 ProcessedSolutionImage(
@@ -116,6 +122,8 @@ object ImageProcessor {
             )
         } catch (e: Exception) {
             Result.failure(e)
+        } catch (oom: OutOfMemoryError) {
+            Result.failure(IllegalStateException("Image is too large for device memory.", oom))
         }
     }
 
@@ -151,7 +159,7 @@ object ImageProcessor {
                             rawBitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
                             val bytes = out.toByteArray()
                             val clean = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: rawBitmap
-                            if (clean != rawBitmap) rawBitmap.recycle()
+                            if (clean != rawBitmap && !rawBitmap.isRecycled) rawBitmap.recycle()
 
                             rendered.add(
                                 ProcessedSolutionImage(
@@ -170,22 +178,31 @@ object ImageProcessor {
             }
         } catch (e: Exception) {
             Result.failure(e)
+        } catch (oom: OutOfMemoryError) {
+            Result.failure(IllegalStateException("PDF page is too large for device memory.", oom))
         }
     }
 
     fun rotateBitmap(source: ProcessedSolutionImage, deltaDegrees: Int = 90): ProcessedSolutionImage {
-        val matrix = Matrix().apply { postRotate(deltaDegrees.toFloat()) }
-        val rotated = Bitmap.createBitmap(source.bitmap, 0, 0, source.bitmap.width, source.bitmap.height, matrix, true)
-        val out = ByteArrayOutputStream()
-        rotated.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
-        val bytes = out.toByteArray()
-        return ProcessedSolutionImage(
-            bitmap = rotated,
-            compressedBytesCount = bytes.size,
-            width = rotated.width,
-            height = rotated.height,
-            rotationDegrees = (source.rotationDegrees + deltaDegrees) % 360,
-            sourceLabel = source.sourceLabel,
-        )
+        if (source.bitmap.isRecycled) return source
+        return try {
+            val matrix = Matrix().apply { postRotate(deltaDegrees.toFloat()) }
+            val rotated = Bitmap.createBitmap(source.bitmap, 0, 0, source.bitmap.width, source.bitmap.height, matrix, true)
+            val out = ByteArrayOutputStream()
+            rotated.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+            val bytes = out.toByteArray()
+            ProcessedSolutionImage(
+                bitmap = rotated,
+                compressedBytesCount = bytes.size,
+                width = rotated.width,
+                height = rotated.height,
+                rotationDegrees = (source.rotationDegrees + deltaDegrees) % 360,
+                sourceLabel = source.sourceLabel,
+            )
+        } catch (_: Exception) {
+            source
+        } catch (_: OutOfMemoryError) {
+            source
+        }
     }
 }

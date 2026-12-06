@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -107,7 +108,6 @@ import com.example.ui.screens.KnowledgeGapMapScreen
 import com.example.ui.screens.LearningDnaScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SubscriptionScreen
-import com.example.ui.screens.WelcomeAuthScreen
 import com.example.ui.theme.ReverseGapTheme
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseUser
@@ -145,17 +145,9 @@ fun ReverseGapAppRoot() {
     val strings = remember(language) { stringsFor(language) }
 
     val credentialManagerLazy = remember(context) {
-        lazy(LazyThreadSafetyMode.NONE) { CredentialManager.create(context) }
-    }
-    LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(400L)
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManagerLazy.value,
-            onAuthSuccess = {},
-            onUnauthenticated = {},
-            scope = scope,
-        )
+        lazy(LazyThreadSafetyMode.NONE) {
+            runCatching { CredentialManager.create(context) }.getOrNull()
+        }
     }
 
     val authViewModel: AuthViewModel = viewModel(
@@ -167,8 +159,21 @@ fun ReverseGapAppRoot() {
         }
     )
 
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(400L)
+        attemptAutoSignIn(
+            context = context,
+            credentialManager = credentialManagerLazy.value,
+            onTokenReceived = { token -> authViewModel.signInWithGoogleIdToken(token) },
+            onUnauthenticated = {},
+            scope = scope,
+        )
+    }
+
     val currentUser by authViewModel.currentUser.collectAsStateWithLifecycle()
-    val isVerifiedOrGoogle = authViewModel.isUserVerifiedOrGoogle()
+    val isEmailVerified by authViewModel.isEmailVerified.collectAsStateWithLifecycle()
+    val isGoogleUser = currentUser?.providerData?.any { it.providerId == "google.com" } == true
+    val isVerifiedOrGoogle = currentUser != null && (isEmailVerified || isGoogleUser)
 
     val layoutDir = if (language == AppLanguage.ARABIC) LayoutDirection.Rtl else LayoutDirection.Ltr
 
@@ -184,7 +189,7 @@ fun ReverseGapAppRoot() {
                         scope.launch { languageStore.setLanguage(next) }
                     },
                     onAuthSuccess = {
-                        authViewModel.checkVerificationStatus()
+                        authViewModel.clearMessages()
                     },
                 )
             } else {
@@ -290,12 +295,31 @@ private fun AuthenticatedAppShell(
     val isTopLevelRoute = tabs.any { it.route == currentRoute }
 
     fun navigateToTab(route: String) {
-        navController.navigate(route) {
-            popUpTo(navController.graph.findStartDestination().id) {
-                saveState = true
+        runCatching {
+            navController.navigate(route) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
             }
-            launchSingleTop = true
-            restoreState = true
+        }
+    }
+
+    fun safeNavigate(route: String) {
+        if (route.isBlank()) return
+        runCatching {
+            navController.navigate(route) {
+                launchSingleTop = true
+            }
+        }
+    }
+
+    fun safePopBackStack() {
+        runCatching {
+            if (navController.previousBackStackEntry != null) {
+                navController.popBackStack()
+            }
         }
     }
 
@@ -337,7 +361,7 @@ private fun AuthenticatedAppShell(
                             },
                             actions = {
                                 Surface(
-                                    onClick = { navController.navigate(ROUTE_SUBSCRIPTION) },
+                                    onClick = { safeNavigate(ROUTE_SUBSCRIPTION) },
                                     shape = RoundedCornerShape(20.dp),
                                     color = if (billingState.hasActivePro) {
                                         MaterialTheme.colorScheme.secondaryContainer
@@ -394,7 +418,7 @@ private fun AuthenticatedAppShell(
                                     Text(strings.switchLanguageLabel, maxLines = 1, softWrap = false)
                                 }
                                 IconButton(
-                                    onClick = { navController.navigate(ROUTE_SETTINGS) },
+                                    onClick = { safeNavigate(ROUTE_SETTINGS) },
                                     modifier = Modifier.testTag("topbar_settings_button"),
                                 ) {
                                     Icon(Icons.Rounded.Settings, contentDescription = strings.settingsTitle)
@@ -504,10 +528,10 @@ private fun AuthenticatedAppShell(
                             guidedSessionsState = guidedSessionsState,
                             skillsState = skillsState,
                             hasProAccess = billingState.hasActivePro,
-                            onStartGuidedSolver = { navController.navigate(ROUTE_GUIDED_WORKSPACE) },
+                            onStartGuidedSolver = { safeNavigate(ROUTE_GUIDED_WORKSPACE) },
                             onTryGuidedSample = {
                                 tutorViewModel.loadGuidedSampleQuestion(language)
-                                navController.navigate(ROUTE_GUIDED_WORKSPACE)
+                                safeNavigate(ROUTE_GUIDED_WORKSPACE)
                             },
                             onStartNewDiagnosis = { navigateToTab(ROUTE_DIAGNOSE) },
                             onTrySampleProblem = {
@@ -515,15 +539,19 @@ private fun AuthenticatedAppShell(
                                 navigateToTab(ROUTE_DIAGNOSE)
                             },
                             onOpenGuidedSession = { sessionId ->
-                                tutorViewModel.openGuidedSession(sessionId)
-                                navController.navigate("guided_session/$sessionId")
+                                if (sessionId.isNotBlank()) {
+                                    tutorViewModel.openGuidedSession(sessionId)
+                                    safeNavigate("guided_session/${Uri.encode(sessionId)}")
+                                }
                             },
                             onOpenSession = { sessionId ->
-                                tutorViewModel.openSession(sessionId)
-                                navController.navigate("diagnosis_result/$sessionId")
+                                if (sessionId.isNotBlank()) {
+                                    tutorViewModel.openSession(sessionId)
+                                    safeNavigate("diagnosis_result/${Uri.encode(sessionId)}")
+                                }
                             },
                             onOpenGapMap = { navigateToTab(ROUTE_GAP_MAP) },
-                            onOpenSubscriptions = { navController.navigate(ROUTE_SUBSCRIPTION) },
+                            onOpenSubscriptions = { safeNavigate(ROUTE_SUBSCRIPTION) },
                         )
                     }
 
@@ -532,7 +560,7 @@ private fun AuthenticatedAppShell(
                             strings = strings,
                             draft = guidedDraft,
                             flowState = guidedFlowState,
-                            onBack = { navController.popBackStack() },
+                            onBack = { safePopBackStack() },
                             onSelectSubject = tutorViewModel::selectGuidedSubject,
                             onQuestionChange = tutorViewModel::updateGuidedQuestion,
                             onInsertMathSymbol = tutorViewModel::insertGuidedMathSymbol,
@@ -544,7 +572,9 @@ private fun AuthenticatedAppShell(
                             onLoadSample = { tutorViewModel.loadGuidedSampleQuestion(language) },
                             onRunGuidedAnalysis = {
                                 tutorViewModel.runGuidedAnalysis(language) { sessionId ->
-                                    navController.navigate("guided_session/$sessionId")
+                                    if (sessionId.isNotBlank()) {
+                                        safeNavigate("guided_session/${Uri.encode(sessionId)}")
+                                    }
                                 }
                             },
                             onDismissError = tutorViewModel::dismissGuidedError,
@@ -574,7 +604,7 @@ private fun AuthenticatedAppShell(
                             solverStep = solverStep,
                             interaction = guidedUi,
                             loadError = guidedLoadError,
-                            onBack = { navController.popBackStack() },
+                            onBack = { safePopBackStack() },
                             onSelectPhase = tutorViewModel::selectSolverStepPhase,
                             onPreviousStep = tutorViewModel::previousSolverStep,
                             onNextStep = tutorViewModel::advanceSolverStep,
@@ -591,11 +621,12 @@ private fun AuthenticatedAppShell(
                         SubscriptionScreen(
                             strings = strings,
                             billingState = billingState,
-                            onBack = { navController.popBackStack() },
+                            onBack = { safePopBackStack() },
                             onPurchaseProduct = { activity, productId ->
                                 billingManager.launchSubscriptionPurchase(activity, productId)
                             },
-                            onRestorePurchases = { billingManager.refreshPurchases() },
+                            onRestorePurchases = { billingManager.refreshPurchases(userInitiated = true) },
+                            onDismissStatus = { billingManager.clearStatusMessage() },
                         )
                     }
 
@@ -622,7 +653,9 @@ private fun AuthenticatedAppShell(
                             onImageReady = tutorViewModel::setAttachedImage,
                             onRunDiagnosis = {
                                 tutorViewModel.runReverseDiagnosis(language) { sessionId ->
-                                    navController.navigate("diagnosis_result/$sessionId")
+                                    if (sessionId.isNotBlank()) {
+                                        safeNavigate("diagnosis_result/${Uri.encode(sessionId)}")
+                                    }
                                 }
                             },
                             onDismissError = tutorViewModel::dismissDiagnosticError,
@@ -630,7 +663,7 @@ private fun AuthenticatedAppShell(
                                 if (draft.originalQuestion.isNotBlank()) {
                                     tutorViewModel.updateGuidedQuestion(draft.originalQuestion)
                                 }
-                                navController.navigate(ROUTE_GUIDED_WORKSPACE)
+                                safeNavigate(ROUTE_GUIDED_WORKSPACE)
                             },
                         )
                     }
@@ -649,7 +682,7 @@ private fun AuthenticatedAppShell(
                             session = activeSession,
                             interaction = sessionInteraction,
                             loadError = sessionLoadError,
-                            onBack = { navController.popBackStack() },
+                            onBack = { safePopBackStack() },
                             onPracticeAnswerChange = tutorViewModel::updatePracticeAnswer,
                             onPracticeReasoningChange = tutorViewModel::updatePracticeReasoning,
                             onRevealHint = tutorViewModel::revealNextHint,
@@ -700,8 +733,8 @@ private fun AuthenticatedAppShell(
                             dailyGoalMinutes = dailyGoal,
                             userEmail = user.email,
                             hasProAccess = billingState.hasActivePro,
-                            onOpenSubscriptions = { navController.navigate(ROUTE_SUBSCRIPTION) },
-                            onBack = { navController.popBackStack() },
+                            onOpenSubscriptions = { safeNavigate(ROUTE_SUBSCRIPTION) },
+                            onBack = { safePopBackStack() },
                             onLanguageChange = { next ->
                                 onLanguageChange(next)
                                 tutorViewModel.syncPreferences(next, dailyGoal)

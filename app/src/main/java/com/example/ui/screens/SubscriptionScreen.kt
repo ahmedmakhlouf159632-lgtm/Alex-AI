@@ -77,6 +77,7 @@ fun SubscriptionScreen(
     onBack: () -> Unit,
     onPurchaseProduct: (Activity?, String) -> Unit,
     onRestorePurchases: () -> Unit,
+    onDismissStatus: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -221,6 +222,7 @@ fun SubscriptionScreen(
                     ErrorBanner(
                         title = strings.genericErrorTitle,
                         message = billingState.statusMessage,
+                        onDismiss = onDismissStatus,
                     )
                 }
 

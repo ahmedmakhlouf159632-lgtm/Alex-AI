@@ -1,5 +1,7 @@
 package com.example.auth
 
+import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -21,7 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Language
@@ -36,6 +38,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +69,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.i18n.AppLanguage
@@ -73,7 +78,7 @@ import com.example.ui.components.ErrorBanner
 import com.example.ui.theme.AlexIndigo
 import com.example.ui.theme.AlexIndigoDeep
 import com.example.ui.theme.AlexTealDeep
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineScope
 
 enum class AuthFlowScreenState {
     WELCOME,
@@ -83,19 +88,63 @@ enum class AuthFlowScreenState {
     VERIFY_EMAIL
 }
 
+typealias GoogleSignInLauncher = (
+    context: Context,
+    scope: CoroutineScope,
+    onTokenReceived: (String) -> Unit,
+    onCancelled: () -> Unit,
+    onError: (String) -> Unit,
+) -> Unit
+
+private fun defaultGoogleSignInLauncher(credentialManagerLazy: Lazy<CredentialManager?>): GoogleSignInLauncher =
+    { context, scope, onTokenReceived, onCancelled, onError ->
+        requestGoogleIdToken(
+            context = context,
+            credentialManager = credentialManagerLazy.value,
+            scope = scope,
+            onTokenReceived = onTokenReceived,
+            onAuthCancelled = onCancelled,
+            onAuthError = onError,
+        )
+    }
+
 @Composable
 fun AuthFlowContainer(
     authViewModel: AuthViewModel,
     strings: AppStrings,
     onToggleLanguage: () -> Unit,
     onAuthSuccess: () -> Unit,
+    googleSignInLauncher: GoogleSignInLauncher? = null,
 ) {
-    val currentUser = authViewModel.currentUser.value
-    val isVerifiedOrGoogle = authViewModel.isUserVerifiedOrGoogle()
+    val context = LocalContext.current
+    val credentialManagerLazy = remember(context) {
+        lazy(LazyThreadSafetyMode.NONE) {
+            runCatching { CredentialManager.create(context) }.getOrNull()
+        }
+    }
+    val resolvedLauncher = remember(googleSignInLauncher, credentialManagerLazy) {
+        googleSignInLauncher ?: defaultGoogleSignInLauncher(credentialManagerLazy)
+    }
+
+    val currentUser by authViewModel.currentUser.collectAsStateWithLifecycle()
+    val isEmailVerified by authViewModel.isEmailVerified.collectAsStateWithLifecycle()
+    val isGoogleUser = currentUser?.providerData?.any { it.providerId == "google.com" } == true
+    val isVerifiedOrGoogle = currentUser != null && (isEmailVerified || isGoogleUser)
+
+    LaunchedEffect(isVerifiedOrGoogle) {
+        if (isVerifiedOrGoogle) {
+            onAuthSuccess()
+        }
+    }
 
     var screenState by remember { mutableStateOf(AuthFlowScreenState.WELCOME) }
 
-    // If user is logged in but email is not verified, force verify screen
+    fun navigateTo(target: AuthFlowScreenState) {
+        authViewModel.clearMessages()
+        screenState = target
+    }
+
+    // If user is logged in via email/password and email is not verified yet, force verify screen
     val activeScreen = if (currentUser != null && !isVerifiedOrGoogle) {
         AuthFlowScreenState.VERIFY_EMAIL
     } else {
@@ -113,29 +162,38 @@ fun AuthFlowContainer(
                 strings = strings,
                 authViewModel = authViewModel,
                 onToggleLanguage = onToggleLanguage,
-                onNavigateToLogin = { screenState = AuthFlowScreenState.LOGIN },
-                onNavigateToRegister = { screenState = AuthFlowScreenState.REGISTER },
-                onAuthSuccess = onAuthSuccess,
+                onNavigateToLogin = { navigateTo(AuthFlowScreenState.LOGIN) },
+                onNavigateToRegister = { navigateTo(AuthFlowScreenState.REGISTER) },
+                googleSignInLauncher = resolvedLauncher,
             )
-            AuthFlowScreenState.LOGIN -> AuthLoginScreen(
-                strings = strings,
-                authViewModel = authViewModel,
-                onBack = { screenState = AuthFlowScreenState.WELCOME },
-                onNavigateToRegister = { screenState = AuthFlowScreenState.REGISTER },
-                onNavigateToForgot = { screenState = AuthFlowScreenState.FORGOT_PASSWORD },
-                onAuthSuccess = onAuthSuccess,
-            )
-            AuthFlowScreenState.REGISTER -> AuthRegisterScreen(
-                strings = strings,
-                authViewModel = authViewModel,
-                onBack = { screenState = AuthFlowScreenState.WELCOME },
-                onNavigateToLogin = { screenState = AuthFlowScreenState.LOGIN },
-            )
-            AuthFlowScreenState.FORGOT_PASSWORD -> AuthForgotPasswordScreen(
-                strings = strings,
-                authViewModel = authViewModel,
-                onBack = { screenState = AuthFlowScreenState.LOGIN },
-            )
+            AuthFlowScreenState.LOGIN -> {
+                BackHandler { navigateTo(AuthFlowScreenState.WELCOME) }
+                AuthLoginScreen(
+                    strings = strings,
+                    authViewModel = authViewModel,
+                    onBack = { navigateTo(AuthFlowScreenState.WELCOME) },
+                    onNavigateToRegister = { navigateTo(AuthFlowScreenState.REGISTER) },
+                    onNavigateToForgot = { navigateTo(AuthFlowScreenState.FORGOT_PASSWORD) },
+                    googleSignInLauncher = resolvedLauncher,
+                )
+            }
+            AuthFlowScreenState.REGISTER -> {
+                BackHandler { navigateTo(AuthFlowScreenState.WELCOME) }
+                AuthRegisterScreen(
+                    strings = strings,
+                    authViewModel = authViewModel,
+                    onBack = { navigateTo(AuthFlowScreenState.WELCOME) },
+                    onNavigateToLogin = { navigateTo(AuthFlowScreenState.LOGIN) },
+                )
+            }
+            AuthFlowScreenState.FORGOT_PASSWORD -> {
+                BackHandler { navigateTo(AuthFlowScreenState.LOGIN) }
+                AuthForgotPasswordScreen(
+                    strings = strings,
+                    authViewModel = authViewModel,
+                    onBack = { navigateTo(AuthFlowScreenState.LOGIN) },
+                )
+            }
             AuthFlowScreenState.VERIFY_EMAIL -> AuthVerifyEmailScreen(
                 strings = strings,
                 authViewModel = authViewModel,
@@ -151,16 +209,22 @@ fun AuthWelcomeScreen(
     onToggleLanguage: () -> Unit,
     onNavigateToLogin: () -> Unit,
     onNavigateToRegister: () -> Unit,
-    onAuthSuccess: () -> Unit,
+    googleSignInLauncher: GoogleSignInLauncher? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManagerLazy = remember(context) {
-        lazy(LazyThreadSafetyMode.NONE) { CredentialManager.create(context) }
+        lazy(LazyThreadSafetyMode.NONE) {
+            runCatching { CredentialManager.create(context) }.getOrNull()
+        }
+    }
+    val resolvedLauncher = remember(googleSignInLauncher, credentialManagerLazy) {
+        googleSignInLauncher ?: defaultGoogleSignInLauncher(credentialManagerLazy)
     }
 
-    val isLoading = authViewModel.isLoading.value
-    val errorMessage = authViewModel.errorMessage.value
+    val isLoading by authViewModel.isLoading.collectAsStateWithLifecycle()
+    val errorMessage by authViewModel.errorMessage.collectAsStateWithLifecycle()
+    val successMessage by authViewModel.successMessage.collectAsStateWithLifecycle()
 
     Column(
         modifier = Modifier
@@ -263,14 +327,13 @@ fun AuthWelcomeScreen(
                         // Continue with Google Button
                         Button(
                             onClick = {
-                                onGoogleSignInClicked(
-                                    context = context,
-                                    credentialManager = credentialManagerLazy.value,
-                                    onAuthSuccess = onAuthSuccess,
-                                    onAuthError = { msg ->
-                                        // handled via callback or vm
-                                    },
-                                    scope = scope,
+                                authViewModel.setAuthLoading(true)
+                                resolvedLauncher(
+                                    context,
+                                    scope,
+                                    { token -> authViewModel.signInWithGoogleIdToken(token) },
+                                    { authViewModel.setAuthLoading(false) },
+                                    { msg -> authViewModel.setAuthError(msg) },
                                 )
                             },
                             enabled = !isLoading,
@@ -284,21 +347,30 @@ fun AuthWelcomeScreen(
                                 .height(52.dp)
                                 .testTag("google_sign_in_button"),
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = if (strings.language == AppLanguage.ARABIC) "المتابعة بواسطة Google" else "Continue with Google",
-                                style = MaterialTheme.typography.labelLarge,
-                            )
+                            if (isLoading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(22.dp),
+                                    color = AlexIndigoDeep,
+                                    strokeWidth = 2.5.dp,
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (strings.language == AppLanguage.ARABIC) "المتابعة بواسطة Google" else "Continue with Google",
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                            }
                         }
 
                         // Sign in with Email Button
                         OutlinedButton(
                             onClick = onNavigateToLogin,
+                            enabled = !isLoading,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(52.dp)
@@ -321,6 +393,7 @@ fun AuthWelcomeScreen(
                         // Create Account Button
                         TextButton(
                             onClick = onNavigateToRegister,
+                            enabled = !isLoading,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("navigate_to_register_button"),
@@ -339,9 +412,19 @@ fun AuthWelcomeScreen(
         if (!errorMessage.isNullOrBlank()) {
             ErrorBanner(
                 title = strings.authErrorPrefix,
-                message = errorMessage,
+                message = errorMessage.orEmpty(),
                 onDismiss = { authViewModel.clearMessages() },
             )
+        }
+        if (!successMessage.isNullOrBlank()) {
+            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                Text(
+                    text = successMessage.orEmpty(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(16.dp),
+                )
+            }
         }
     }
 }
@@ -353,15 +436,26 @@ fun AuthLoginScreen(
     onBack: () -> Unit,
     onNavigateToRegister: () -> Unit,
     onNavigateToForgot: () -> Unit,
-    onAuthSuccess: () -> Unit,
+    googleSignInLauncher: GoogleSignInLauncher? = null,
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManagerLazy = remember(context) {
+        lazy(LazyThreadSafetyMode.NONE) {
+            runCatching { CredentialManager.create(context) }.getOrNull()
+        }
+    }
+    val resolvedLauncher = remember(googleSignInLauncher, credentialManagerLazy) {
+        googleSignInLauncher ?: defaultGoogleSignInLauncher(credentialManagerLazy)
+    }
+
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
 
-    val isLoading = authViewModel.isLoading.value
-    val errorMessage = authViewModel.errorMessage.value
-    val successMessage = authViewModel.successMessage.value
+    val isLoading by authViewModel.isLoading.collectAsStateWithLifecycle()
+    val errorMessage by authViewModel.errorMessage.collectAsStateWithLifecycle()
+    val successMessage by authViewModel.successMessage.collectAsStateWithLifecycle()
 
     Column(
         modifier = Modifier
@@ -378,7 +472,7 @@ fun AuthLoginScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack, modifier = Modifier.testTag("back_button")) {
-                Icon(Icons.Rounded.ArrowBack, contentDescription = strings.backLabel)
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.backLabel)
             }
             Text(
                 text = if (strings.language == AppLanguage.ARABIC) "تسجيل الدخول" else "Sign In",
@@ -412,10 +506,13 @@ fun AuthLoginScreen(
                     label = { Text(if (strings.language == AppLanguage.ARABIC) "كلمة المرور" else "Password") },
                     leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
                     trailingIcon = {
-                        IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                        IconButton(
+                            onClick = { passwordVisible = !passwordVisible },
+                            modifier = Modifier.testTag("login_password_visibility_toggle"),
+                        ) {
                             Icon(
                                 imageVector = if (passwordVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                contentDescription = null,
+                                contentDescription = if (strings.language == AppLanguage.ARABIC) "إظهار أو إخفاء كلمة المرور" else "Toggle password visibility",
                             )
                         }
                     },
@@ -449,6 +546,37 @@ fun AuthLoginScreen(
                     }
                 }
 
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                OutlinedButton(
+                    onClick = {
+                        authViewModel.setAuthLoading(true)
+                        resolvedLauncher(
+                            context,
+                            scope,
+                            { token -> authViewModel.signInWithGoogleIdToken(token) },
+                            { authViewModel.setAuthLoading(false) },
+                            { msg -> authViewModel.setAuthError(msg) },
+                        )
+                    },
+                    enabled = !isLoading,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("login_google_sign_in_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (strings.language == AppLanguage.ARABIC) "المتابعة بواسطة Google" else "Continue with Google",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.Center,
@@ -463,12 +591,12 @@ fun AuthLoginScreen(
         }
 
         if (!errorMessage.isNullOrBlank()) {
-            ErrorBanner(title = strings.authErrorPrefix, message = errorMessage, onDismiss = { authViewModel.clearMessages() })
+            ErrorBanner(title = strings.authErrorPrefix, message = errorMessage.orEmpty(), onDismiss = { authViewModel.clearMessages() })
         }
         if (!successMessage.isNullOrBlank()) {
             Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primaryContainer) {
                 Text(
-                    text = successMessage,
+                    text = successMessage.orEmpty(),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.padding(16.dp),
@@ -491,9 +619,9 @@ fun AuthRegisterScreen(
     var confirmPassword by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
 
-    val isLoading = authViewModel.isLoading.value
-    val errorMessage = authViewModel.errorMessage.value
-    val successMessage = authViewModel.successMessage.value
+    val isLoading by authViewModel.isLoading.collectAsStateWithLifecycle()
+    val errorMessage by authViewModel.errorMessage.collectAsStateWithLifecycle()
+    val successMessage by authViewModel.successMessage.collectAsStateWithLifecycle()
 
     Column(
         modifier = Modifier
@@ -510,7 +638,7 @@ fun AuthRegisterScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack, modifier = Modifier.testTag("back_button")) {
-                Icon(Icons.Rounded.ArrowBack, contentDescription = strings.backLabel)
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.backLabel)
             }
             Text(
                 text = if (strings.language == AppLanguage.ARABIC) "إنشاء حساب جديد" else "Create Account",
@@ -553,10 +681,13 @@ fun AuthRegisterScreen(
                     label = { Text(if (strings.language == AppLanguage.ARABIC) "كلمة المرور" else "Password") },
                     leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
                     trailingIcon = {
-                        IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                        IconButton(
+                            onClick = { passwordVisible = !passwordVisible },
+                            modifier = Modifier.testTag("register_password_visibility_toggle"),
+                        ) {
                             Icon(
                                 imageVector = if (passwordVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                contentDescription = null,
+                                contentDescription = if (strings.language == AppLanguage.ARABIC) "إظهار أو إخفاء كلمة المرور" else "Toggle password visibility",
                             )
                         }
                     },
@@ -572,7 +703,7 @@ fun AuthRegisterScreen(
                     label = { Text(if (strings.language == AppLanguage.ARABIC) "تأكيد كلمة المرور" else "Confirm Password") },
                     leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
                     singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
+                    visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
                     modifier = Modifier.fillMaxWidth().testTag("register_confirm_password_input"),
                 )
@@ -582,7 +713,22 @@ fun AuthRegisterScreen(
                 Button(
                     onClick = {
                         if (password != confirmPassword) {
-                            // handle mismatch error or let viewModel/validation catch
+                            authViewModel.setAuthError(
+                                if (strings.language == AppLanguage.ARABIC)
+                                    "كلمتا المرور غير متطابقتين."
+                                else
+                                    "Passwords do not match."
+                            )
+                            return@Button
+                        }
+                        if (password.length < 6) {
+                            authViewModel.setAuthError(
+                                if (strings.language == AppLanguage.ARABIC)
+                                    "يجب أن تكون كلمة المرور ٦ أحرف على الأقل."
+                                else
+                                    "Password must be at least 6 characters."
+                            )
+                            return@Button
                         }
                         authViewModel.signUp(email.trim(), password, fullName.trim())
                     },
@@ -613,12 +759,12 @@ fun AuthRegisterScreen(
         }
 
         if (!errorMessage.isNullOrBlank()) {
-            ErrorBanner(title = strings.authErrorPrefix, message = errorMessage, onDismiss = { authViewModel.clearMessages() })
+            ErrorBanner(title = strings.authErrorPrefix, message = errorMessage.orEmpty(), onDismiss = { authViewModel.clearMessages() })
         }
         if (!successMessage.isNullOrBlank()) {
             Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primaryContainer) {
                 Text(
-                    text = successMessage,
+                    text = successMessage.orEmpty(),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.padding(16.dp),
@@ -633,9 +779,9 @@ fun AuthVerifyEmailScreen(
     strings: AppStrings,
     authViewModel: AuthViewModel,
 ) {
-    val isLoading = authViewModel.isLoading.value
-    val errorMessage = authViewModel.errorMessage.value
-    val successMessage = authViewModel.successMessage.value
+    val isLoading by authViewModel.isLoading.collectAsStateWithLifecycle()
+    val errorMessage by authViewModel.errorMessage.collectAsStateWithLifecycle()
+    val successMessage by authViewModel.successMessage.collectAsStateWithLifecycle()
 
     Column(
         modifier = Modifier
@@ -720,13 +866,13 @@ fun AuthVerifyEmailScreen(
 
         if (!errorMessage.isNullOrBlank()) {
             Spacer(modifier = Modifier.height(12.dp))
-            ErrorBanner(title = strings.authErrorPrefix, message = errorMessage, onDismiss = { authViewModel.clearMessages() })
+            ErrorBanner(title = strings.authErrorPrefix, message = errorMessage.orEmpty(), onDismiss = { authViewModel.clearMessages() })
         }
         if (!successMessage.isNullOrBlank()) {
             Spacer(modifier = Modifier.height(12.dp))
             Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primaryContainer) {
                 Text(
-                    text = successMessage,
+                    text = successMessage.orEmpty(),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.padding(16.dp),
@@ -743,9 +889,9 @@ fun AuthForgotPasswordScreen(
     onBack: () -> Unit,
 ) {
     var email by remember { mutableStateOf("") }
-    val isLoading = authViewModel.isLoading.value
-    val errorMessage = authViewModel.errorMessage.value
-    val successMessage = authViewModel.successMessage.value
+    val isLoading by authViewModel.isLoading.collectAsStateWithLifecycle()
+    val errorMessage by authViewModel.errorMessage.collectAsStateWithLifecycle()
+    val successMessage by authViewModel.successMessage.collectAsStateWithLifecycle()
 
     Column(
         modifier = Modifier
@@ -762,7 +908,7 @@ fun AuthForgotPasswordScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack, modifier = Modifier.testTag("back_button")) {
-                Icon(Icons.Rounded.ArrowBack, contentDescription = strings.backLabel)
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = strings.backLabel)
             }
             Text(
                 text = if (strings.language == AppLanguage.ARABIC) "إعادة تعيين كلمة المرور" else "Reset Password",
@@ -817,12 +963,12 @@ fun AuthForgotPasswordScreen(
         }
 
         if (!errorMessage.isNullOrBlank()) {
-            ErrorBanner(title = strings.authErrorPrefix, message = errorMessage, onDismiss = { authViewModel.clearMessages() })
+            ErrorBanner(title = strings.authErrorPrefix, message = errorMessage.orEmpty(), onDismiss = { authViewModel.clearMessages() })
         }
         if (!successMessage.isNullOrBlank()) {
             Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primaryContainer) {
                 Text(
-                    text = successMessage,
+                    text = successMessage.orEmpty(),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.padding(16.dp),
@@ -831,3 +977,4 @@ fun AuthForgotPasswordScreen(
         }
     }
 }
+

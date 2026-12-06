@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -324,7 +324,8 @@ fun DashboardScreen(
                         icon = Icons.Rounded.School,
                         modifier = Modifier
                             .weight(1f)
-                            .clickable(onClick = onOpenGapMap),
+                            .clickable(onClick = onOpenGapMap)
+                            .testTag("dashboard_repaired_insight_card"),
                     )
                     InsightMiniCard(
                         title = strings.whatStillStruggle,
@@ -335,7 +336,8 @@ fun DashboardScreen(
                         icon = Icons.Rounded.Psychology,
                         modifier = Modifier
                             .weight(1f)
-                            .clickable(onClick = onOpenGapMap),
+                            .clickable(onClick = onOpenGapMap)
+                            .testTag("dashboard_struggle_insight_card"),
                     )
                 }
             }
@@ -392,7 +394,10 @@ fun DashboardScreen(
                         color = MaterialTheme.colorScheme.onBackground,
                     )
                 }
-                items(guidedSessions.take(4), key = { "guided_${it.id}" }) { gSession ->
+                itemsIndexed(
+                    items = guidedSessions.take(4),
+                    key = { index, item -> "guided_${item.id.ifBlank { "empty" }}_$index" },
+                ) { _, gSession ->
                     GuidedSessionHistoryCard(
                         session = gSession,
                         strings = strings,
@@ -456,7 +461,10 @@ fun DashboardScreen(
                     }
                 }
             } else {
-                items(sessions, key = { it.id }) { session ->
+                itemsIndexed(
+                    items = sessions,
+                    key = { index, item -> "diag_${item.id.ifBlank { "empty" }}_$index" },
+                ) { _, session ->
                     SessionHistoryCard(
                         session = session,
                         strings = strings,

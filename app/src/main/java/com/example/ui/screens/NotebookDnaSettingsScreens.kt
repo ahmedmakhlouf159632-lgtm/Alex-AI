@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -182,7 +182,10 @@ fun FormulaNotebookScreen(
                         }
                     }
                 } else {
-                    items(filtered, key = { it.id }) { note ->
+                    itemsIndexed(
+                        items = filtered,
+                        key = { index, item -> "note_${item.id.ifBlank { "empty" }}_$index" },
+                    ) { _, note ->
                         Card(
                             shape = MaterialTheme.shapes.medium,
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -257,24 +260,36 @@ fun FormulaNotebookScreen(
                         onValueChange = { subj = it },
                         label = { Text(strings.subjectLabel) },
                         singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("note_dialog_subject_input"),
                     )
                     OutlinedTextField(
                         value = title,
                         onValueChange = { title = it },
                         label = { Text(strings.foundationalRuleChip) },
                         singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("note_dialog_title_input"),
                     )
                     OutlinedTextField(
                         value = summary,
                         onValueChange = { summary = it },
                         label = { Text(strings.section3RescueCapsule) },
                         minLines = 2,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("note_dialog_summary_input"),
                     )
                     OutlinedTextField(
                         value = example,
                         onValueChange = { example = it },
                         label = { Text(strings.workedExampleLabel) },
                         singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("note_dialog_example_input"),
                     )
                 }
             },
@@ -285,12 +300,16 @@ fun FormulaNotebookScreen(
                         showAddDialog = false
                     },
                     enabled = title.isNotBlank() && summary.isNotBlank(),
+                    modifier = Modifier.testTag("note_dialog_confirm_button"),
                 ) {
                     Text(strings.confirmLabel)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showAddDialog = false }) {
+                TextButton(
+                    onClick = { showAddDialog = false },
+                    modifier = Modifier.testTag("note_dialog_cancel_button"),
+                ) {
                     Text(strings.cancelLabel)
                 }
             },
@@ -506,7 +525,9 @@ fun LearningDnaScreen(
                                 type = "text/plain"
                                 putExtra(Intent.EXTRA_TEXT, summaryText)
                             }
-                            context.startActivity(Intent.createChooser(shareIntent, strings.exportSummaryButton))
+                            runCatching {
+                                context.startActivity(Intent.createChooser(shareIntent, strings.exportSummaryButton))
+                            }
                         },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -717,12 +738,16 @@ fun SettingsScreen(
                         showConfirmReset = false
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("reset_confirm_button"),
                 ) {
                     Text(strings.confirmLabel)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showConfirmReset = false }) {
+                TextButton(
+                    onClick = { showConfirmReset = false },
+                    modifier = Modifier.testTag("reset_cancel_button"),
+                ) {
                     Text(strings.cancelLabel)
                 }
             },

@@ -4,11 +4,12 @@ import android.content.Context
 import android.util.Log
 import com.example.R
 import com.google.firebase.Firebase
-import com.google.firebase.Timestamp
 import com.google.firebase.auth.AuthCredential
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.tasks.await
@@ -34,13 +35,13 @@ class AuthRepository(
         return try {
             val authResult = auth.createUserWithEmailAndPassword(email, password).await()
             val user = authResult.user ?: throw IllegalStateException("User creation failed: null user returned")
-            
+
             // Send email verification
             user.sendEmailVerification().await()
-            
+
             // Create user profile in Firestore if it does not exist (using only the 9 permitted fields)
-            ensureUserProfileExists(user, displayName)
-            
+            ensureUserProfileExistsSafely(user, displayName)
+
             Result.success(user)
         } catch (e: Exception) {
             Result.failure(e)
@@ -51,24 +52,32 @@ class AuthRepository(
         return try {
             val authResult = auth.signInWithEmailAndPassword(email, password).await()
             val user = authResult.user ?: throw IllegalStateException("Sign in failed: null user returned")
-            
+
             // Ensure profile exists without overwriting existing data/statistics
-            ensureUserProfileExists(user, user.displayName ?: "")
-            
+            ensureUserProfileExistsSafely(user, user.displayName ?: "")
+
             Result.success(user)
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
 
+    suspend fun signInWithGoogleIdToken(idToken: String): Result<FirebaseUser> {
+        if (idToken.isBlank()) {
+            return Result.failure(IllegalArgumentException("Google ID token cannot be blank"))
+        }
+        val credential = GoogleAuthProvider.getCredential(idToken, null)
+        return signInWithCredential(credential)
+    }
+
     suspend fun signInWithCredential(credential: AuthCredential): Result<FirebaseUser> {
         return try {
             val authResult = auth.signInWithCredential(credential).await()
             val user = authResult.user ?: throw IllegalStateException("Credential sign-in failed: null user returned")
-            
+
             // Ensure profile exists without overwriting existing data/statistics
-            ensureUserProfileExists(user, user.displayName ?: "")
-            
+            ensureUserProfileExistsSafely(user, user.displayName ?: "")
+
             Result.success(user)
         } catch (e: Exception) {
             Result.failure(e)
@@ -116,34 +125,40 @@ class AuthRepository(
         auth.signOut()
     }
 
+    private suspend fun ensureUserProfileExistsSafely(user: FirebaseUser, defaultDisplayName: String) {
+        try {
+            ensureUserProfileExists(user, defaultDisplayName)
+        } catch (e: Exception) {
+            // Authentication itself succeeded; TutorRepository also reconciles the 9-field profile on Dashboard load.
+            Log.w("AuthRepository", "Deferred profile initialization after auth: ${e.message}", e)
+        }
+    }
+
     suspend fun ensureUserProfileExists(user: FirebaseUser, defaultDisplayName: String) {
         val uid = user.uid
         val docRef = db.collection("users").document(uid)
-        
-        try {
-            val snapshot = docRef.get().await()
-            if (!snapshot.exists()) {
-                val finalDisplayName = user.displayName?.takeIf { it.isNotBlank() }
-                    ?: defaultDisplayName.takeIf { it.isNotBlank() }
-                    ?: user.email?.substringBefore("@")
-                    ?: "Student"
 
-                val profileData = mapOf(
-                    "userId" to uid,
-                    "displayName" to finalDisplayName,
-                    "preferredLanguage" to "en",
-                    "dailyGoalMinutes" to 10L,
-                    "streakDays" to 0L,
-                    "knowledgePoints" to 0L,
-                    "repairedGapsCount" to 0L,
-                    "createdAt" to Timestamp.now(),
-                    "updatedAt" to Timestamp.now()
-                )
-                docRef.set(profileData).await()
-            }
-        } catch (e: Exception) {
-            Log.e("AuthRepository", "Error ensuring user profile exists: ${e.message}", e)
-            throw e
+        val snapshot = docRef.get().await()
+        if (!snapshot.exists()) {
+            val rawName = user.displayName?.takeIf { it.isNotBlank() }
+                ?: defaultDisplayName.takeIf { it.isNotBlank() }
+                ?: user.email?.substringBefore("@")?.takeIf { it.isNotBlank() }
+                ?: "Student"
+            val finalDisplayName = rawName.trim().ifBlank { "Student" }.take(80)
+
+            val profileData = mapOf(
+                "userId" to uid,
+                "displayName" to finalDisplayName,
+                "preferredLanguage" to "en",
+                "dailyGoalMinutes" to 10L,
+                "streakDays" to 0L,
+                "knowledgePoints" to 0L,
+                "repairedGapsCount" to 0L,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            docRef.set(profileData).await()
         }
     }
 }
+

@@ -1000,6 +1000,7 @@ fun GuidedInputTabPanel(
                                                 onRotateAttachment(index, ImageProcessor.rotateBitmap(item, 90))
                                             },
                                             enabled = !isProcessing,
+                                            modifier = Modifier.testTag("guided_rotate_attachment_$index"),
                                         ) {
                                             Icon(
                                                 Icons.AutoMirrored.Rounded.RotateRight,
@@ -1012,6 +1013,7 @@ fun GuidedInputTabPanel(
                                         TextButton(
                                             onClick = { onRemoveAttachment(index) },
                                             enabled = !isProcessing,
+                                            modifier = Modifier.testTag("guided_remove_attachment_$index"),
                                         ) {
                                             Icon(
                                                 Icons.Rounded.DeleteOutline,

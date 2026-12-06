@@ -43,6 +43,66 @@ import com.example.i18n.AppLanguage
 import com.example.i18n.AppStrings
 import java.util.Calendar
 
+private fun dayKeyForMillis(millis: Long): Long {
+    val cal = Calendar.getInstance().apply {
+        timeInMillis = millis
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }
+    return cal.get(Calendar.YEAR) * 1000L + cal.get(Calendar.DAY_OF_YEAR)
+}
+
+private fun previousDayMillis(dayStartMillis: Long, daysBack: Int): Long {
+    return Calendar.getInstance().apply {
+        timeInMillis = dayStartMillis
+        add(Calendar.DAY_OF_YEAR, -daysBack)
+    }.timeInMillis
+}
+
+internal fun computeActivityStreakDays(
+    diagnosticSessions: List<DiagnosticSessionDoc>,
+    guidedSessions: List<GuidedSessionDoc>,
+    profileStreakDays: Long,
+    nowMillis: Long = System.currentTimeMillis(),
+): Long {
+    val activeDayKeys = buildSet {
+        diagnosticSessions.forEach { session ->
+            session.createdAt?.toDate()?.time?.let { add(dayKeyForMillis(it)) }
+        }
+        guidedSessions.forEach { session ->
+            session.createdAt?.toDate()?.time?.let { add(dayKeyForMillis(it)) }
+        }
+    }
+    if (activeDayKeys.isEmpty()) {
+        return profileStreakDays.coerceAtLeast(0L)
+    }
+
+    val todayStart = Calendar.getInstance().apply {
+        timeInMillis = nowMillis
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+
+    val todayKey = dayKeyForMillis(todayStart)
+    val startOffset = if (todayKey in activeDayKeys) 0 else 1
+    var streak = 0L
+    var offset = startOffset
+    while (offset < 365) {
+        val key = dayKeyForMillis(previousDayMillis(todayStart, offset))
+        if (key in activeDayKeys) {
+            streak++
+            offset++
+        } else {
+            break
+        }
+    }
+    return maxOf(streak, profileStreakDays.coerceAtLeast(0L))
+}
+
 @Composable
 fun DailyStreakWidget(
     profile: UserProfileDoc?,
@@ -52,7 +112,9 @@ fun DailyStreakWidget(
     onStartActivity: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val nowMillis = System.currentTimeMillis()
     val todayMillis = Calendar.getInstance().apply {
+        timeInMillis = nowMillis
         set(Calendar.HOUR_OF_DAY, 0)
         set(Calendar.MINUTE, 0)
         set(Calendar.SECOND, 0)
@@ -67,14 +129,21 @@ fun DailyStreakWidget(
     }
 
     val totalActivitiesToday = diagnosticTodayCount + guidedTodayCount
-    val dailyGoalMinutes = profile?.dailyGoalMinutes ?: 10L
+    val dailyGoalMinutes = (profile?.dailyGoalMinutes ?: 10L).coerceAtLeast(5L)
     val estimatedMinutesToday = totalActivitiesToday * 5L
-    val goalReached = estimatedMinutesToday >= dailyGoalMinutes || totalActivitiesToday > 0
+    val goalReached = estimatedMinutesToday >= dailyGoalMinutes
 
-    val streakCount = profile?.streakDays?.takeIf { it > 0 } ?: if (goalReached) 1L else 0L
+    val streakCount = computeActivityStreakDays(
+        diagnosticSessions = diagnosticSessions,
+        guidedSessions = guidedSessions,
+        profileStreakDays = profile?.streakDays ?: 0L,
+        nowMillis = nowMillis,
+    )
 
     Card(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("daily_streak_card"),
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface,
@@ -160,16 +229,17 @@ fun DailyStreakWidget(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
+                        val unit = if (strings.language == AppLanguage.ARABIC) "دقيقة" else "mins"
                         Text(
                             text = if (strings.language == AppLanguage.ARABIC)
-                                "الهدف اليومي: $dailyGoalMinutes دقائق"
+                                "الهدف اليومي: $dailyGoalMinutes $unit"
                             else
-                                "Daily Goal: $dailyGoalMinutes mins",
+                                "Daily Goal: $dailyGoalMinutes $unit",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = "${estimatedMinutesToday.coerceAtMost(dailyGoalMinutes)} / $dailyGoalMinutes mins",
+                            text = "${estimatedMinutesToday.coerceAtMost(dailyGoalMinutes)} / $dailyGoalMinutes $unit",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,

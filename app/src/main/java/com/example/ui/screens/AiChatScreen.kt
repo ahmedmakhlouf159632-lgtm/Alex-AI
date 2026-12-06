@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -13,24 +14,25 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SmartToy
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ai.AiChatViewModel
 import com.example.ai.ChatMessage
 import com.example.ai.TutorChatModel
 import com.example.i18n.AppLanguage
 import com.example.i18n.AppStrings
-import com.example.ui.theme.AlexIndigo
-import com.example.ui.theme.AlexIndigoDeep
 
 @Composable
 fun AiChatScreen(
@@ -38,16 +40,20 @@ fun AiChatScreen(
     viewModel: AiChatViewModel,
     modifier: Modifier = Modifier,
 ) {
-    val messages by viewModel.messages.collectAsState()
-    val selectedModel by viewModel.selectedModel.collectAsState()
-    val isLoading by viewModel.isLoading.collectAsState()
+    val messages by viewModel.messages.collectAsStateWithLifecycle()
+    val selectedModel by viewModel.selectedModel.collectAsStateWithLifecycle()
+    val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
 
     var inputText by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
 
+    LaunchedEffect(strings.language) {
+        viewModel.syncLanguage(strings.language)
+    }
+
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.size - 1)
+            runCatching { listState.animateScrollToItem(messages.size - 1) }
         }
     }
 
@@ -66,11 +72,35 @@ fun AiChatScreen(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    text = if (strings.language == AppLanguage.ARABIC) "اختر نموذج المعلم الذكي" else "Select AI Tutor Model",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (strings.language == AppLanguage.ARABIC) "اختر نموذج المعلم الذكي" else "Select AI Tutor Model",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = if (strings.language == AppLanguage.ARABIC) selectedModel.descriptionAr else selectedModel.descriptionEn,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(
+                        onClick = { viewModel.clearChat(strings.language) },
+                        enabled = !isLoading,
+                        modifier = Modifier.testTag("chat_clear_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = if (strings.language == AppLanguage.ARABIC) "محادثة جديدة" else "New Chat",
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -101,12 +131,16 @@ fun AiChatScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(messages, key = { it.id }) { msg ->
+            itemsIndexed(
+                items = messages,
+                key = { index, msg -> "msg_${msg.id.ifBlank { "empty" }}_$index" },
+            ) { _, msg ->
                 ChatBubble(message = msg)
             }
         }
 
         // Input Bar
+        val canSend = inputText.isNotBlank() && !isLoading
         Surface(
             modifier = Modifier.fillMaxWidth(),
             color = MaterialTheme.colorScheme.surface,
@@ -138,8 +172,8 @@ fun AiChatScreen(
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(
                         onSend = {
-                            if (inputText.isNotBlank() && !isLoading) {
-                                viewModel.sendMessage(inputText.trim())
+                            if (canSend) {
+                                viewModel.sendMessage(inputText.trim(), strings.language)
                                 inputText = ""
                             }
                         }
@@ -148,8 +182,8 @@ fun AiChatScreen(
 
                 FloatingActionButton(
                     onClick = {
-                        if (inputText.isNotBlank() && !isLoading) {
-                            viewModel.sendMessage(inputText.trim())
+                        if (canSend) {
+                            viewModel.sendMessage(inputText.trim(), strings.language)
                             inputText = ""
                         }
                     },
@@ -157,6 +191,7 @@ fun AiChatScreen(
                     contentColor = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier
                         .size(48.dp)
+                        .alpha(if (canSend || isLoading) 1f else 0.5f)
                         .testTag("chat_send_button"),
                     shape = CircleShape,
                 ) {
@@ -169,7 +204,7 @@ fun AiChatScreen(
                     } else {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.Send,
-                            contentDescription = "Send",
+                            contentDescription = if (strings.language == AppLanguage.ARABIC) "إرسال" else "Send",
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -182,15 +217,15 @@ fun AiChatScreen(
 @Composable
 private fun ChatBubble(message: ChatMessage) {
     val isUser = message.sender == "user"
-    val bubbleColor = if (isUser) {
-        MaterialTheme.colorScheme.primaryContainer
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant
+    val bubbleColor = when {
+        isUser -> MaterialTheme.colorScheme.primaryContainer
+        message.isError -> MaterialTheme.colorScheme.errorContainer
+        else -> MaterialTheme.colorScheme.surfaceVariant
     }
-    val textColor = if (isUser) {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
+    val textColor = when {
+        isUser -> MaterialTheme.colorScheme.onPrimaryContainer
+        message.isError -> MaterialTheme.colorScheme.onErrorContainer
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
     Row(
@@ -203,7 +238,9 @@ private fun ChatBubble(message: ChatMessage) {
                 modifier = Modifier
                     .size(32.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary),
+                    .background(
+                        if (message.isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -226,10 +263,10 @@ private fun ChatBubble(message: ChatMessage) {
             color = bubbleColor,
             modifier = Modifier
                 .widthIn(max = 320.dp)
-                .testTag("chat_bubble_${message.sender}"),
+                .testTag(if (message.isError) "chat_bubble_error" else "chat_bubble_${message.sender}"),
         ) {
             Text(
-                text = message.text,
+                text = message.text.ifBlank { "..." },
                 style = MaterialTheme.typography.bodyMedium,
                 color = textColor,
                 modifier = Modifier.padding(12.dp),

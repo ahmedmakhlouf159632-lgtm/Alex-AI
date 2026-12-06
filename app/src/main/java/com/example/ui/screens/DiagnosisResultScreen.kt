@@ -92,38 +92,48 @@ fun DiagnosisResultScreen(
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     var isSpeaking by remember { mutableStateOf(false) }
     var ttsReady by remember { mutableStateOf(false) }
+    var ttsUnavailableNotice by remember { mutableStateOf(false) }
     val tts = remember(context) {
-        lateinit var engine: TextToSpeech
-        engine = TextToSpeech(context) { status ->
-            ttsReady = (status == TextToSpeech.SUCCESS)
-            if (ttsReady) {
-                engine.setOnUtteranceProgressListener(
-                    object : UtteranceProgressListener() {
-                        override fun onStart(utteranceId: String?) = Unit
+        val appContext = context.applicationContext ?: context
+        val holder = arrayOfNulls<TextToSpeech>(1)
+        val created = runCatching {
+            TextToSpeech(appContext) { status ->
+                mainHandler.post {
+                    val ready = (status == TextToSpeech.SUCCESS)
+                    ttsReady = ready
+                    if (ready) {
+                        runCatching {
+                            holder[0]?.setOnUtteranceProgressListener(
+                                object : UtteranceProgressListener() {
+                                    override fun onStart(utteranceId: String?) = Unit
 
-                        override fun onDone(utteranceId: String?) {
-                            mainHandler.post { isSpeaking = false }
-                        }
+                                    override fun onDone(utteranceId: String?) {
+                                        mainHandler.post { isSpeaking = false }
+                                    }
 
-                        @Deprecated("Deprecated in Java")
-                        override fun onError(utteranceId: String?) {
-                            mainHandler.post { isSpeaking = false }
-                        }
+                                    @Deprecated("Deprecated in Java")
+                                    override fun onError(utteranceId: String?) {
+                                        mainHandler.post { isSpeaking = false }
+                                    }
 
-                        override fun onError(utteranceId: String?, errorCode: Int) {
-                            mainHandler.post { isSpeaking = false }
+                                    override fun onError(utteranceId: String?, errorCode: Int) {
+                                        mainHandler.post { isSpeaking = false }
+                                    }
+                                },
+                            )
                         }
-                    },
-                )
+                    }
+                }
             }
-        }
-        engine
+        }.getOrNull()
+        holder[0] = created
+        created
     }
 
     DisposableEffect(tts) {
         onDispose {
-            tts.stop()
-            tts.shutdown()
+            runCatching { tts?.stop() }
+            runCatching { tts?.shutdown() }
         }
     }
 
@@ -364,13 +374,20 @@ fun DiagnosisResultScreen(
                         FilledTonalButton(
                             onClick = {
                                 if (isSpeaking) {
-                                    tts.stop()
+                                    runCatching { tts?.stop() }
                                     isSpeaking = false
-                                } else if (ttsReady) {
-                                    tts.language = if (strings.language.code == "ar") Locale.forLanguageTag("ar") else Locale.US
-                                    val spoken = "${session.foundationalRule}. ${session.rescueCapsuleExplanation}"
-                                    val result = tts.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, "rescue_capsule")
-                                    isSpeaking = (result == TextToSpeech.SUCCESS)
+                                    ttsUnavailableNotice = false
+                                } else if (ttsReady && tts != null) {
+                                    ttsUnavailableNotice = false
+                                    val spokenResult = runCatching {
+                                        tts.language = if (strings.language.code == "ar") Locale.forLanguageTag("ar") else Locale.US
+                                        val spoken = "${session.foundationalRule}. ${session.rescueCapsuleExplanation}"
+                                        tts.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, "rescue_capsule")
+                                    }.getOrDefault(TextToSpeech.ERROR)
+                                    isSpeaking = (spokenResult == TextToSpeech.SUCCESS)
+                                    if (!isSpeaking) ttsUnavailableNotice = true
+                                } else {
+                                    ttsUnavailableNotice = true
                                 }
                             },
                             modifier = Modifier
@@ -417,6 +434,24 @@ fun DiagnosisResultScreen(
                                 text = strings.savedToNotebookToast,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(visible = ttsUnavailableNotice) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                        ) {
+                            Text(
+                                text = if (strings.language.code == "ar") {
+                                    "محرك القراءة الصوتية غير متاح على هذا الجهاز حالياً."
+                                } else {
+                                    "Text-to-speech voice engine is unavailable on this device right now."
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                             )
                         }

@@ -42,6 +42,20 @@ class AuthViewModel(
         _successMessage.value = null
     }
 
+    fun setAuthLoading(loading: Boolean) {
+        _isLoading.value = loading
+        if (loading) {
+            _errorMessage.value = null
+            _successMessage.value = null
+        }
+    }
+
+    fun setAuthError(message: String) {
+        _isLoading.value = false
+        _successMessage.value = null
+        _errorMessage.value = message
+    }
+
     fun signUp(email: String, password: String, displayName: String) {
         if (email.isBlank() || password.isBlank()) {
             _errorMessage.value = "Email and password cannot be empty."
@@ -85,6 +99,30 @@ class AuthViewModel(
                 },
                 onFailure = { e ->
                     _errorMessage.value = e.localizedMessage ?: "Sign in failed."
+                }
+            )
+        }
+    }
+
+    fun signInWithGoogleIdToken(idToken: String) {
+        if (idToken.isBlank()) {
+            setAuthError("Google ID token was empty.")
+            return
+        }
+        viewModelScope.launch {
+            _isLoading.value = true
+            _errorMessage.value = null
+            _successMessage.value = null
+            val result = authRepository.signInWithGoogleIdToken(idToken)
+            _isLoading.value = false
+            result.fold(
+                onSuccess = { user ->
+                    _currentUser.value = user
+                    _isEmailVerified.value = user.isEmailVerified
+                    _successMessage.value = "Google sign-in successful."
+                },
+                onFailure = { e ->
+                    _errorMessage.value = e.localizedMessage ?: "Google sign-in failed."
                 }
             )
         }
@@ -152,11 +190,23 @@ class AuthViewModel(
 
     fun checkVerificationStatus() {
         viewModelScope.launch {
-            val verified = authRepository.checkEmailVerified()
-            _isEmailVerified.value = verified
-            _currentUser.value = authRepository.currentUser
-            if (verified) {
-                _successMessage.value = "Email verified successfully!"
+            _isLoading.value = true
+            _errorMessage.value = null
+            _successMessage.value = null
+            try {
+                val user = authRepository.reloadUser().getOrNull()
+                val verified = user?.isEmailVerified == true || authRepository.checkEmailVerified()
+                _isEmailVerified.value = verified
+                _currentUser.value = user ?: authRepository.currentUser
+                if (verified) {
+                    _successMessage.value = "Email verified successfully!"
+                } else {
+                    _errorMessage.value = "Email is not verified yet. Please check your inbox and click the verification link."
+                }
+            } catch (e: Exception) {
+                _errorMessage.value = e.localizedMessage ?: "Failed to verify email status."
+            } finally {
+                _isLoading.value = false
             }
         }
     }
@@ -178,3 +228,4 @@ class AuthViewModel(
         return user.isEmailVerified || isGoogle
     }
 }
+
